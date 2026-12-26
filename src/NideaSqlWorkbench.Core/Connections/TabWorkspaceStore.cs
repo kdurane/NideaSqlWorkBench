@@ -10,6 +10,8 @@ public sealed record SavedTab
     public string? FilePath { get; init; }
     /// <summary>The text differs from the file (so it's restored as edited, not re-read).</summary>
     public bool IsDirty { get; init; }
+    /// <summary>An untitled tab whose text the app wrote (Select Rows...) and nobody has edited: closes without asking.</summary>
+    public bool Generated { get; init; }
     public string? Schema { get; init; }
     public int Caret { get; init; }
     /// <summary>An object editor tab: VIEW, PROCEDURE, FUNCTION, TRIGGER or EVENT (null for a SQL tab).</summary>
