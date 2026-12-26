@@ -15,15 +15,29 @@ public sealed record ColumnDef
     public bool AutoIncrement { get; init; }
     public string OnUpdate { get; init; } = "";
     public string Comment { get; init; } = "";
+    /// <summary>The column's own character set and collation, when they differ from the table's (empty: the table's).</summary>
+    public string Charset { get; init; } = "";
     public string Collation { get; init; } = "";
     public string GeneratedExpression { get; init; } = "";
     public bool GeneratedStored { get; init; }
+    /// <summary>MariaDB INVISIBLE (left out of SELECT *).</summary>
+    public bool Invisible { get; init; }
+    /// <summary>The column's CHECK expression (MariaDB drops it on a MODIFY that leaves it out).</summary>
+    public string Check { get; init; } = "";
 
+    /// <summary>
+    /// The full column definition. Everything the server keeps per column has to be here: MODIFY/CHANGE replace the
+    /// whole definition, so a missing character set converts the data, a missing CHECK or INVISIBLE is dropped.
+    /// </summary>
     public string Definition()
     {
         var sb = new StringBuilder();
         sb.Append(SqlQuote.Identifier(Name)).Append(' ').Append(Type.Trim());
-        if (Collation.Length > 0) sb.Append(" COLLATE ").Append(Collation);
+        if (IsText(Type))
+        {
+            if (Charset.Length > 0) sb.Append(" CHARACTER SET ").Append(Charset);
+            if (Collation.Length > 0) sb.Append(" COLLATE ").Append(Collation);
+        }
         if (GeneratedExpression.Length > 0)
         {
             sb.Append(" GENERATED ALWAYS AS (").Append(GeneratedExpression).Append(GeneratedStored ? ") STORED" : ") VIRTUAL");
@@ -35,8 +49,18 @@ public sealed record ColumnDef
             if (OnUpdate.Length > 0) sb.Append(" ON UPDATE ").Append(OnUpdate);
             if (AutoIncrement) sb.Append(" AUTO_INCREMENT");
         }
+        if (Invisible) sb.Append(" INVISIBLE");
         if (Comment.Length > 0) sb.Append(" COMMENT ").Append(SqlQuote.String(Comment));
+        if (Check.Length > 0) sb.Append(" CHECK (").Append(Check).Append(')');
         return sb.ToString();
+    }
+
+    /// <summary>Types that take a character set (a charset on another type is an error, e.g. after changing varchar to int).</summary>
+    public static bool IsText(string type)
+    {
+        var t = type.TrimStart().ToLowerInvariant();
+        return t.StartsWith("char") || t.StartsWith("varchar") || t.StartsWith("tinytext") || t.StartsWith("text") || t.StartsWith("mediumtext") ||
+               t.StartsWith("longtext") || t.StartsWith("enum") || t.StartsWith("set") || t.StartsWith("national") || t.StartsWith("nchar") || t.StartsWith("nvarchar");
     }
 }
 
@@ -64,11 +88,37 @@ public sealed record IndexDef
         return Comment.Length > 0 ? body + " COMMENT " + SqlQuote.String(Comment) : body;
     }
 
+    /// <summary>name, name(10), name DESC, name(10) DESC → quoted name with the rest as is.</summary>
     private static string QuoteColumn(string c)
     {
-        var paren = c.IndexOf('(');
-        return paren > 0 ? SqlQuote.Identifier(c[..paren].Trim()) + c[paren..] : SqlQuote.Identifier(c.Trim());
+        var (name, rest) = SplitColumn(c);
+        return SqlQuote.Identifier(name) + rest;
     }
+
+    /// <summary>An index column's name and what follows it (prefix length, DESC).</summary>
+    public static (string Name, string Suffix) SplitColumn(string c)
+    {
+        c = c.Trim();
+        var suffix = "";
+        foreach (var dir in new[] { " DESC", " ASC" })
+            if (c.EndsWith(dir, StringComparison.OrdinalIgnoreCase))
+            {
+                suffix = dir.ToUpperInvariant();
+                c = c[..^dir.Length].TrimEnd();
+            }
+        var paren = c.IndexOf('(');
+        return paren > 0 ? (c[..paren].Trim(), c[paren..] + suffix) : (c, suffix);
+    }
+
+    /// <summary>The index with its columns renamed (a CHANGE COLUMN renames them in the server's indexes too).</summary>
+    public IndexDef WithRenames(IReadOnlyDictionary<string, string> renames) => renames.Count == 0 ? this : this with
+    {
+        Columns = Columns.Select(c =>
+        {
+            var (name, rest) = SplitColumn(c);
+            return renames.TryGetValue(name, out var to) ? to + rest : c.Trim();
+        }).ToList(),
+    };
 }
 
 public sealed record ForeignKeyDef
@@ -102,7 +152,9 @@ public sealed record TableDef
     public IReadOnlyList<ForeignKeyDef> ForeignKeys { get; init; } = [];
 
     /// <summary>Builds the definition of an existing table from the schema cache and per-table reads.</summary>
-    public static TableDef From(TableInfo t, IEnumerable<IndexInfo> indexes, IEnumerable<ForeignKeyInfo> fks) => new()
+    /// <param name="checks">Column-level CHECK expressions by column name.</param>
+    public static TableDef From(TableInfo t, IEnumerable<IndexInfo> indexes, IEnumerable<ForeignKeyInfo> fks,
+        IReadOnlyDictionary<string, string>? checks = null) => new()
     {
         Schema = t.Schema,
         Name = t.Name,
@@ -120,7 +172,11 @@ public sealed record TableDef
             AutoIncrement = c.IsAutoIncrement,
             OnUpdate = OnUpdateOf(c.Extra),
             Comment = c.Comment,
-            Collation = "",
+            // only a collation that differs from the table's: the rest follow the table
+            Charset = c.Collation is { Length: > 0 } && !c.Collation.Equals(t.Collation, StringComparison.OrdinalIgnoreCase) ? c.CharacterSet ?? "" : "",
+            Collation = c.Collation is { Length: > 0 } && !c.Collation.Equals(t.Collation, StringComparison.OrdinalIgnoreCase) ? c.Collation : "",
+            Invisible = c.Extra.Contains("INVISIBLE", StringComparison.OrdinalIgnoreCase),
+            Check = checks?.GetValueOrDefault(c.Name) ?? "",
             GeneratedExpression = c.GenerationExpression ?? "",
             GeneratedStored = c.Extra.Contains("STORED", StringComparison.OrdinalIgnoreCase) || c.Extra.Contains("PERSISTENT", StringComparison.OrdinalIgnoreCase),
         }).ToList(),
@@ -186,7 +242,9 @@ public static class DdlGenerator
         var fkDrops = old.ForeignKeys.Where(f => !newFks.Any(n => SameForeignKey(n, f)))
             .Select(f => $"DROP FOREIGN KEY {SqlQuote.Identifier(f.Name)}").ToList();
         var newIdx = now.Indexes.Where(i => i.Columns.Count > 0).ToList();
-        foreach (var i in old.Indexes)
+        // the server renames a column in its indexes as part of CHANGE COLUMN: compare against the renamed form
+        var oldIdx = old.Indexes.Select(i => i.WithRenames(Renames(now))).ToList();
+        foreach (var i in oldIdx)
             if (!newIdx.Any(n => SameIndex(n, i)))
                 parts.Add(i.Kind == IndexKind.Primary ? "DROP PRIMARY KEY" : $"DROP INDEX {SqlQuote.Identifier(i.Name)}");
 
@@ -221,7 +279,7 @@ public static class DdlGenerator
         }
 
         foreach (var i in newIdx)
-            if (!old.Indexes.Any(o => SameIndex(o, i)))
+            if (!oldIdx.Any(o => SameIndex(o, i)))
                 parts.Add("ADD " + i.Definition());
         foreach (var f in newFks)
             if (!old.ForeignKeys.Any(o => SameForeignKey(o, f)))
@@ -245,6 +303,11 @@ public static class DdlGenerator
         }
         return sb.ToString();
     }
+
+    /// <summary>Renamed columns: original name → new name.</summary>
+    public static Dictionary<string, string> Renames(TableDef now) =>
+        now.Columns.Where(c => c.OriginalName is not null && !c.OriginalName.Equals(c.Name, StringComparison.Ordinal))
+            .ToDictionary(c => c.OriginalName!, c => c.Name, StringComparer.OrdinalIgnoreCase);
 
     private static bool SameForeignKey(ForeignKeyDef a, ForeignKeyDef b) =>
         a.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase) && a.RefTable.Equals(b.RefTable, StringComparison.OrdinalIgnoreCase) &&

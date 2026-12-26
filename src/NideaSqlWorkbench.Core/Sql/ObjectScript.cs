@@ -104,12 +104,13 @@ public static class ObjectScript
         $"USE {SqlQuote.Identifier(schema)};\n" + string.Join("\n", statements.Select(s => s.Contains(';') ? $"DELIMITER $$\n{s}$$\nDELIMITER ;" : s + ";"));
 
     /// <summary>A new object's starting DDL.</summary>
-    public static string Template(string type, string name) => type switch
+    /// <param name="table">For a trigger: the table it's on.</param>
+    public static string Template(string type, string name, string? table = null) => type switch
     {
         "VIEW" => $"CREATE VIEW {SqlQuote.Identifier(name)} AS\n    SELECT 1",
         "PROCEDURE" => $"CREATE PROCEDURE {SqlQuote.Identifier(name)}()\nBEGIN\n\nEND",
         "FUNCTION" => $"CREATE FUNCTION {SqlQuote.Identifier(name)}() RETURNS INT\nDETERMINISTIC\nBEGIN\n    RETURN 1;\nEND",
-        "TRIGGER" => $"CREATE TRIGGER {SqlQuote.Identifier(name)} BEFORE INSERT ON `table_name` FOR EACH ROW\nBEGIN\n\nEND",
+        "TRIGGER" => $"CREATE TRIGGER {SqlQuote.Identifier(name)} BEFORE INSERT ON {SqlQuote.Identifier(table ?? "table_name")} FOR EACH ROW\nBEGIN\n\nEND",
         _ => $"CREATE EVENT {SqlQuote.Identifier(name)} ON SCHEDULE EVERY 1 DAY\nDO\nBEGIN\n\nEND",
     };
 }

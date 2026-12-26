@@ -1,0 +1,77 @@
+namespace NideaSqlWorkbench.Core.Sql;
+
+/// <summary>
+/// Building GRANT/REVOKE for schema privileges, and the forms MariaDB uses for grantees and schema names.
+/// A schema name in a grant is a LIKE pattern: '_' and '%' are wildcards unless escaped with '\', so a grant picked
+/// from the schema list is escaped (GRANT ON `my_db` would also cover `myXdb`). Grants read back from the server keep
+/// the stored pattern, so they're revoked exactly as they are.
+/// </summary>
+public static class GrantSql
+{
+    /// <summary>The GRANTEE value in information_schema: 'user'@'host', with quotes inside left as they are.</summary>
+    public static string Grantee(string user, string host) => $"'{user}'@'{host}'";
+
+    /// <summary>The account as SQL: 'user'@'host' with the parts quoted.</summary>
+    public static string Account(string user, string host) => $"{SqlQuote.String(user)}@{SqlQuote.String(host)}";
+
+    /// <summary>A schema name as a grant pattern that matches only that schema.</summary>
+    public static string EscapeSchema(string schema) =>
+        schema.Replace("\\", "\\\\").Replace("_", "\\_").Replace("%", "\\%");
+
+    /// <summary>True when the pattern has an unescaped '_' or '%' (it covers more than one name).</summary>
+    public static bool IsWildcard(string pattern)
+    {
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] == '\\') i++;
+            else if (pattern[i] is '_' or '%') return true;
+        }
+        return false;
+    }
+
+    /// <summary>The pattern as a person reads it: the schema name, or the pattern marked as one.</summary>
+    public static string DisplaySchema(string pattern)
+    {
+        if (IsWildcard(pattern)) return pattern + "  (pattern)";
+        var sb = new System.Text.StringBuilder(pattern.Length);
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] == '\\' && i + 1 < pattern.Length) i++;
+            sb.Append(pattern[i]);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// The statements that turn the current schema grants into the wanted ones, per schema pattern.
+    /// "GRANT OPTION" in a set means WITH GRANT OPTION. REVOKE ALL PRIVILEGES leaves the grant option behind, so it's
+    /// revoked on its own.
+    /// </summary>
+    public static List<string> SchemaChanges(string account, IReadOnlyDictionary<string, HashSet<string>> current,
+        IReadOnlyDictionary<string, HashSet<string>> wanted)
+    {
+        var sql = new List<string>();
+        foreach (var (pattern, have) in current)
+        {
+            var want = wanted.GetValueOrDefault(pattern) ?? [];
+            if (want.SetEquals(have)) continue;
+            var on = $"{SqlQuote.Identifier(pattern)}.*";
+            if (have.Any(p => p != "GRANT OPTION")) sql.Add($"REVOKE ALL PRIVILEGES ON {on} FROM {account}");
+            if (have.Contains("GRANT OPTION")) sql.Add($"REVOKE GRANT OPTION ON {on} FROM {account}");
+        }
+        foreach (var (pattern, want) in wanted)
+        {
+            if (want.Count == 0 || (current.TryGetValue(pattern, out var have) && want.SetEquals(have))) continue;
+            sql.Add(Grant(pattern, want, account));
+        }
+        return sql;
+    }
+
+    public static string Grant(string pattern, IEnumerable<string> privileges, string account)
+    {
+        var privs = privileges.ToList();
+        var withGrant = privs.Remove("GRANT OPTION");
+        var list = privs.Count == 0 ? "USAGE" : string.Join(", ", privs);
+        return $"GRANT {list} ON {SqlQuote.Identifier(pattern)}.* TO {account}" + (withGrant ? " WITH GRANT OPTION" : "");
+    }
+}

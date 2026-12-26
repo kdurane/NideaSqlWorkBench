@@ -41,6 +41,12 @@ public sealed class QueryResult
     /// <summary>The row limit was applied (LIMIT added to a SELECT that had none), so there may be more rows.</summary>
     public bool LimitApplied { get; set; }
 
+    /// <summary>
+    /// The columns that identify a row of <see cref="SingleTable"/> (its primary key, else a unique key on NOT NULL
+    /// columns), looked up after the query; empty if it has none (or is a view); null if not looked up.
+    /// </summary>
+    public IReadOnlyList<string>? TableKey { get; set; }
+
     /// <summary>All columns come from one base table: the grid can be edited if that table has a key in the result.</summary>
     public string? SingleTable
     {

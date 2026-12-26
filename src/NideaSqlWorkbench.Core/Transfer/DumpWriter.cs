@@ -246,7 +246,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                 object? v;
                 try { v = r.IsDBNull(i) ? null : r.GetValue(i); }
                 catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { v = r.GetString(i); }
-                sb.Append(v is MySqlDateTime md ? (md.IsValidDateTime ? SqlQuote.Literal(md.GetDateTime()) : $"'{md.Year:0000}-{md.Month:00}-{md.Day:00} {md.Hour:00}:{md.Minute:00}:{md.Second:00}'") : SqlQuote.Literal(v));
+                sb.Append(SqlQuote.Literal(v));
             }
             sb.Append(')');
             rows++;

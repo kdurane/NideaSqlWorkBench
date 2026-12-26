@@ -106,7 +106,7 @@
                             </StackPanel>
                             <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding SchemaGrants}" SelectedItem="{Binding SelectedGrant}">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Width="160" x:DataType="vm:SchemaGrant" Binding="{Binding Schema}" Header="Schema" />
+                                    <DataGridTextColumn Width="160" x:DataType="vm:SchemaGrant" Binding="{Binding Display}" Header="Schema" />
                                     <DataGridTextColumn Width="*" x:DataType="vm:SchemaGrant" Binding="{Binding Privileges}" Header="Privileges" />
                                 </DataGrid.Columns>
                             </DataGrid>

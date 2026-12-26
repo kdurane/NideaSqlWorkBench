@@ -141,10 +141,17 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         {
             _session = await _connection.CreateSessionAsync(schema);
             _session.SchemaChanged += s => Dispatcher.UIThread.Post(() => CurrentSchema = s);
+            _session.Reconnected += () => Dispatcher.UIThread.Post(() => _shell.Output.Add(_connection.Name, "Reconnect",
+                "The connection was lost and opened again: session variables, temporary tables and any open transaction are gone.", OutputStatus.Warning));
             CurrentSchema = _session.CurrentSchema;
             Status = $"Connected to {_connection.Name}";
             _shell.AutoSaver?.MarkDirty(_connection);
-            if (_shell.Settings.SafeUpdates) await _session.ExecuteAsync("SET SESSION sql_safe_updates = 1");
+            if (_shell.Settings.SafeUpdates)
+            {
+                const string safe = "SET SESSION sql_safe_updates = 1";
+                _session.SessionSetup.Add(safe);   // again after a reconnect
+                await _session.ExecuteAsync(safe);
+            }
         }
         catch (Exception e)
         {
@@ -281,8 +288,17 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
                         if (st.Start >= 0) View?.MarkError(st.Start, st.End - st.Start, result.Error);
                     }
                     if (result.HasResultSet)
-                        newResults.Add(new ResultSetViewModel(result, ++_resultNumber, session.CurrentSchema, ApplyChangesAsync));
-                    if (st.Verb is "CREATE" or "ALTER" or "DROP" or "RENAME" or "TRUNCATE") ddl = true;
+                    {
+                        var needsKey = EditableResult.NeedsTableKey(result);
+                        var rs = new ResultSetViewModel(result, ++_resultNumber, session.CurrentSchema, ApplyChangesAsync, keyPending: needsKey);
+                        newResults.Add(rs);
+                        if (needsKey) _ = LoadTableKeyAsync(rs);
+                    }
+                    if (st.Verb is "CREATE" or "ALTER" or "DROP" or "RENAME" or "TRUNCATE")
+                    {
+                        ddl = true;
+                        _connection.Meta.ForgetTableKeys();   // a key may have changed
+                    }
                     if (result.StatementIndex + 1 < statements.Count && result.StatementIndex + 1 > current)
                     {
                         current = result.StatementIndex + 1;
@@ -389,14 +405,33 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         }
     }
 
+    /// <summary>
+    /// Looks up the key of the table a result comes from, on the metadata session (a query on the editor's own session
+    /// would reset FOUND_ROWS() for the user's next statement), then lets the grid be edited if the whole key is there.
+    /// </summary>
+    private async Task LoadTableKeyAsync(ResultSetViewModel result)
+    {
+        var data = result.Data;
+        try
+        {
+            var key = await _connection.Meta.GetTableKeyAsync(data.Schema, data.Table!);
+            Dispatcher.UIThread.Post(() => data.SetTableKey(key));
+        }
+        catch (Exception e)
+        {
+            Dispatcher.UIThread.Post(() => data.SetTableKeyFailed(e.Message));
+        }
+    }
+
     /// <summary>Saves a result tab's edits: shows the statements, then runs them in one transaction.</summary>
     private async Task ApplyChangesAsync(ResultSetViewModel result)
     {
-        var statements = result.Data.GenerateStatements();
-        if (statements.Count == 0 || await SessionAsync() is not { } session) return;
-        var script = string.Join(";\n", statements) + ";";
+        var changes = result.Data.GenerateChanges();
+        if (changes.Count == 0 || await SessionAsync() is not { } session) return;
+        var script = string.Join(";\n", changes.Select(c => c.Sql)) + ";";
         if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the statements that will save your changes:", "Apply", script))
             return;
+        var saved = result.Data.Rows.Where(r => r.Inserted || r.IsModified).ToList();
         var insertIds = new List<long>();
         var entry = _shell.Output.Add(_connection.Name, $"Apply changes to {result.Data.Table}", "Running…", OutputStatus.Running);
         try
@@ -404,26 +439,37 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             await session.WithConnectionAsync(async conn =>
             {
                 await using var tx = await conn.BeginTransactionAsync();
-                foreach (var sql in statements)
+                foreach (var change in changes)
                 {
-                    await using var cmd = new MySqlCommand(sql, conn, tx);
-                    await cmd.ExecuteNonQueryAsync();
-                    if (sql.StartsWith("INSERT", StringComparison.Ordinal)) insertIds.Add(cmd.LastInsertedId);
+                    await using var cmd = new MySqlCommand(change.Sql, conn, tx);
+                    if (await cmd.ExecuteNonQueryAsync() == 0 && change.RowExistsSql is not null)
+                    {
+                        // nothing affected: fine if the row already had these values, not if it's gone (its key changed or it was deleted)
+                        await using var check = new MySqlCommand(change.RowExistsSql, conn, tx);
+                        if (await check.ExecuteScalarAsync() is null)
+                            throw new InvalidOperationException($"The row wasn't found (changed or deleted since it was read?):\n{change.Sql}");
+                    }
+                    if (change.IsInsert) insertIds.Add(cmd.LastInsertedId);
                 }
                 await tx.CommitAsync();
                 return 0;
             });
             result.Data.AcceptChanges(insertIds);
             entry.Status = OutputStatus.Ok;
-            entry.Message = $"{statements.Count} statement(s) applied";
-            foreach (var s in statements) _shell.History.Add(_connection.Name, s);
+            entry.Message = $"{changes.Count} statement(s) applied";
+            foreach (var c in changes) _shell.History.Add(_connection.Name, c.Sql);
         }
         catch (Exception e)
         {
             entry.Status = OutputStatus.Error;
             entry.Message = e.Message;
             await _shell.Dialogs.ShowErrorAsync("Apply failed", $"Nothing was saved (the changes were rolled back).\n\n{e.Message}");
+            return;
         }
+
+        // show what the server stored (defaults, timestamps, rounding); the save itself already succeeded
+        try { await session.WithConnectionAsync(async conn => { await result.Data.RefreshRowsAsync(conn, saved); return 0; }); }
+        catch (Exception e) { _shell.Output.Add(_connection.Name, $"Re-read saved rows of {result.Data.Table}", e.Message, OutputStatus.Warning); }
     }
 
     [RelayCommand]

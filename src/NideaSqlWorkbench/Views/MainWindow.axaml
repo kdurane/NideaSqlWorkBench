@@ -87,6 +87,37 @@
                     <PathIcon Data="{StaticResource Icon.Open}" />
                 </Button>
                 <Separator />
+                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="SCHEMA" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New schema">
+                    <Panel>
+                        <PathIcon Data="{StaticResource Icon.Schema}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                    </Panel>
+                </Button>
+                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="TABLE" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New table (in the selected or default schema)">
+                    <Panel>
+                        <PathIcon Data="{StaticResource Icon.Table}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                    </Panel>
+                </Button>
+                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="VIEW" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New view (in the selected or default schema)">
+                    <Panel>
+                        <PathIcon Data="{StaticResource Icon.View}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                    </Panel>
+                </Button>
+                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="PROCEDURE" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New stored procedure (in the selected or default schema)">
+                    <Panel>
+                        <PathIcon Data="{StaticResource Icon.Procedure}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                    </Panel>
+                </Button>
+                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="FUNCTION" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New function (in the selected or default schema)">
+                    <Panel>
+                        <PathIcon Data="{StaticResource Icon.Function}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                    </Panel>
+                </Button>
+                <Separator />
                 <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="status" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Server status">
                     <PathIcon Data="{StaticResource Icon.Dashboard}" />
                 </Button>

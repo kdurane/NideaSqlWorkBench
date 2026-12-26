@@ -15,9 +15,11 @@ public static class RowLimiter
         var tokens = SqlLexer.Tokenize(sql);
         var significant = tokens.Where(t => !t.IsTrivia).ToList();
         if (significant.Count == 0) return sql;
-        var first = significant[0];
-        var firstWord = first.Kind == SqlTokenKind.Word ? first.Text(sql) : "";
-        if (!firstWord.Equals("SELECT", StringComparison.OrdinalIgnoreCase) && !firstWord.Equals("WITH", StringComparison.OrdinalIgnoreCase))
+        // "(select ...) union (select ...)": the first word after the opening brackets
+        var first = significant.FindIndex(t => t.Kind != SqlTokenKind.OpenParen);
+        var firstWord = first >= 0 && significant[first].Kind == SqlTokenKind.Word ? significant[first].Text(sql) : "";
+        if (!firstWord.Equals("SELECT", StringComparison.OrdinalIgnoreCase) &&
+            !(first == 0 && firstWord.Equals("WITH", StringComparison.OrdinalIgnoreCase)))   // MariaDB has no "(WITH ...)"
             return sql;
 
         var depth = 0;
@@ -29,7 +31,9 @@ public static class RowLimiter
             {
                 var w = t.Text(sql);
                 // already limited, or a form where an added LIMIT would be wrong/odd
+                // (OFFSET n ROWS is valid on its own in MariaDB, and LIMIT can't follow it)
                 if (w.Equals("LIMIT", StringComparison.OrdinalIgnoreCase) || w.Equals("INTO", StringComparison.OrdinalIgnoreCase) ||
+                    w.Equals("OFFSET", StringComparison.OrdinalIgnoreCase) ||
                     w.Equals("FETCH", StringComparison.OrdinalIgnoreCase) || w.Equals("PROCEDURE", StringComparison.OrdinalIgnoreCase) ||
                     w.Equals("FOR", StringComparison.OrdinalIgnoreCase) || w.Equals("LOCK", StringComparison.OrdinalIgnoreCase))
                     return sql;

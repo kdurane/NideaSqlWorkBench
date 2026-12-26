@@ -72,3 +72,59 @@ public class SqlScriptTests
             (SqlTokenKind.Operator, "->>"), (SqlTokenKind.String, "'$.k'"), (SqlTokenKind.LineComment, "-- c")], kinds);
     }
 }
+
+public class SplitterEdgeCaseTests
+{
+    // each was also run against MariaDB 11.8 (podman) to confirm the server accepts the pieces
+    [Theory]
+    [InlineData("select 'a;b' as `x;y`, \"c;d\";", 1)]
+    [InlineData("select 'it''s; ok', \"a\"\"b;\";", 1)]
+    [InlineData("select 'a\\\\'; select 'b\\';c';", 2)]
+    [InlineData("select 1 -- comment; not split\n, 2;", 1)]
+    [InlineData("select 5--3;", 1)]
+    [InlineData("/* multi; line\n comment's */ select 1 /* ; */ , 2;", 1)]
+    [InlineData("# don't\nselect 1; -- isn't\nselect 2;", 2)]
+    [InlineData("select 'x\n-- y;\n# z;\n';", 1)]
+    [InlineData("select 1;;\n;select 2", 2)]
+    [InlineData("select 1;\r\n-- c\r\nselect\r\n 2;\r\n", 2)]
+    [InlineData("delimiter //\nselect 1//\nselect 2 //\ndelimiter ;\nselect 3;", 3)]
+    [InlineData("DELIMITER ;;\n/*!50003 CREATE*/ /*!50003 TRIGGER tr1 BEFORE INSERT ON t1 FOR EACH ROW BEGIN SET NEW.a = 1; END */;;\nDELIMITER ;\nselect 1;", 2)]
+    [InlineData("select 'line1\\\nline2;';", 1)]
+    public void Splits(string script, int count)
+    {
+        var statements = NideaSqlWorkbench.Core.Sql.SqlScript.Split(script);
+        Assert.Equal(count, statements.Count);
+        foreach (var s in statements) Assert.Equal(s.Text, script[s.Start..s.End]);
+        Assert.Equal(statements, NideaSqlWorkbench.Core.Sql.SqlScript.ReadStatements(new StringReader(script)).ToList());
+    }
+}
+
+public class RowLimiterTests
+{
+    [Theory]
+    [InlineData("select id from t -- c", "select id from t LIMIT 5 -- c")]
+    [InlineData("select 1 union select 2", "select 1 union select 2 LIMIT 5")]
+    [InlineData("with c as (select 1 limit 9) select * from c", "with c as (select 1 limit 9) select * from c LIMIT 5")]
+    [InlineData("(select id from a) union (select id from b)", "(select id from a) union (select id from b) LIMIT 5")]
+    public void Limits(string sql, string expected)
+    {
+        Assert.Equal(expected, NideaSqlWorkbench.Core.Db.RowLimiter.Apply(sql, 5, out var applied));
+        Assert.True(applied);
+    }
+
+    [Theory]
+    [InlineData("select id from t limit 10")]
+    [InlineData("select id from t order by id offset 2 rows")]
+    [InlineData("select id from t order by id offset 2 rows fetch next 3 rows only")]
+    [InlineData("select id from t for update")]
+    [InlineData("select id from t lock in share mode")]
+    [InlineData("select id into @x from t")]
+    [InlineData("(with c as (select 1) select * from c)")]
+    [InlineData("with c as (select 1) update t set a = 1")]
+    [InlineData("update t set a = 1")]
+    public void LeavesAlone(string sql)
+    {
+        Assert.Equal(sql, NideaSqlWorkbench.Core.Db.RowLimiter.Apply(sql, 5, out var applied));
+        Assert.False(applied);
+    }
+}

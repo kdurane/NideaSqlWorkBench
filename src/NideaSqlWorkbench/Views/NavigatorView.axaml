@@ -164,9 +164,19 @@
             <Button
                 Grid.Column="2"
                 Classes="tool"
-                Command="{Binding CreateSchemaCommand}"
-                ToolTip.Tip="Create schema">
+                ToolTip.Tip="Create a schema, table, view, routine or event">
                 <PathIcon Classes="pageicon" Data="{StaticResource Icon.Plus}" />
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuItem Command="{Binding CreateNewCommand}" CommandParameter="SCHEMA" Header="New Schema…" />
+                        <Separator />
+                        <MenuItem Command="{Binding CreateNewCommand}" CommandParameter="TABLE" Header="New Table…" />
+                        <MenuItem Command="{Binding CreateNewCommand}" CommandParameter="VIEW" Header="New View…" />
+                        <MenuItem Command="{Binding CreateNewCommand}" CommandParameter="PROCEDURE" Header="New Stored Procedure…" />
+                        <MenuItem Command="{Binding CreateNewCommand}" CommandParameter="FUNCTION" Header="New Function…" />
+                        <MenuItem Command="{Binding CreateNewCommand}" CommandParameter="EVENT" Header="New Event…" />
+                    </MenuFlyout>
+                </Button.Flyout>
             </Button>
         </Grid>
 

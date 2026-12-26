@@ -54,6 +54,15 @@
     <Style Selector="Button.tool TextBlock, ToggleButton.tool TextBlock">
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <!--  A small "+" over the bottom-right of a toolbar icon: "new …" buttons (Workbench's create schema/table/view...).  -->
+    <Style Selector="Button.tool PathIcon.newBadge">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="Height" Value="8" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Margin" Value="0,0,-3,-3" />
+        <Setter Property="Foreground" Value="{DynamicResource IconGoodBrush}" />
+    </Style>
     <Style Selector="PathIcon.run">
         <Setter Property="Foreground" Value="{DynamicResource IconRunBrush}" />
     </Style>
@@ -201,5 +210,24 @@
     <Style Selector="ToolTabStripItem">
         <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
         <Setter Property="BorderThickness" Value="0,0,1,0" />
+    </Style>
+
+    <!--
+        Tab close buttons: an 18px target around Dock's usual 12px cross. Dock stretches the cross to fill the button, so the extra
+        size goes in padding (as in AXamlIDE). Dock's button is 12px and shrinks while pressed, and a
+        click only counts if the release is over the shrunk button, so near its edge clicks were lost. No shrink here.
+        It fits in the tab's height; the tab's right padding absorbs the extra width.
+    -->
+    <Style Selector="DocumentTabStripItem">
+        <Setter Property="Padding" Value="10,2,2,2" />
+    </Style>
+    <Style Selector="DocumentTabStripItem /template/ ContentPresenter#PART_ClosePresenter &gt; Button, DocumentTabStripItem /template/ ContentPresenter#PART_CompactClosePresenter &gt; Button, ToolTabStripItem /template/ ContentPresenter#PART_ClosePresenter &gt; Button">
+        <Setter Property="Width" Value="18" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="DocumentTabStripItem /template/ ContentPresenter#PART_ClosePresenter &gt; Button:pressed, DocumentTabStripItem /template/ ContentPresenter#PART_CompactClosePresenter &gt; Button:pressed, ToolTabStripItem /template/ ContentPresenter#PART_ClosePresenter &gt; Button:pressed">
+        <Setter Property="RenderTransform" Value="none" />
     </Style>
 </Styles>

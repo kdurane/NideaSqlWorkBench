@@ -23,27 +23,38 @@ public sealed partial class ColumnRow : ObservableObject
     [ObservableProperty] private string _comment = "";
     [ObservableProperty] private string _generated = "";
     [ObservableProperty] private bool _stored;
+    // kept from the server's definition, not shown in the grid (a MODIFY must repeat them)
+    public string Charset { get; init; } = "";
+    public string Collation { get; init; } = "";
+    public bool Invisible { get; init; }
+    public string Check { get; init; } = "";
 
-    public ColumnDef ToDef()
+    public ColumnDef ToDef() => new()
     {
-        var type = Type.Trim();
-        var hasUnsigned = type.Contains("unsigned", StringComparison.OrdinalIgnoreCase);
-        if (Unsigned && !hasUnsigned) type += " unsigned";
-        if (!Unsigned && hasUnsigned) type = type.Replace(" unsigned", "", StringComparison.OrdinalIgnoreCase).Replace("unsigned", "", StringComparison.OrdinalIgnoreCase).Trim();
-        return new ColumnDef
-        {
-            Name = Name.Trim(), OriginalName = OriginalName, Type = type, Nullable = !NotNull && !PrimaryKey,
-            Default = Default.Trim().Length == 0 ? null : Default.Trim(), AutoIncrement = AutoIncrement,
-            OnUpdate = OnUpdate.Trim(), Comment = Comment, GeneratedExpression = Generated.Trim(), GeneratedStored = Stored,
-        };
+        Name = Name.Trim(), OriginalName = OriginalName, Type = WithUnsigned(Type, Unsigned), Nullable = !NotNull && !PrimaryKey,
+        Default = Default.Trim().Length == 0 ? null : Default.Trim(), AutoIncrement = AutoIncrement,
+        OnUpdate = OnUpdate.Trim(), Comment = Comment, GeneratedExpression = Generated.Trim(), GeneratedStored = Stored,
+        Charset = Charset, Collation = Collation, Invisible = Invisible, Check = Check,
+    };
+
+    /// <summary>The type with "unsigned" where the server writes it: after the length, before zerofill.</summary>
+    public static string WithUnsigned(string type, bool unsigned)
+    {
+        var words = type.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (words.Count == 0) return "";
+        if (words[0].StartsWith("enum", StringComparison.OrdinalIgnoreCase) || words[0].StartsWith("set", StringComparison.OrdinalIgnoreCase))
+            return type.Trim();   // values may contain spaces; never unsigned
+        words.RemoveAll(w => w.Equals("unsigned", StringComparison.OrdinalIgnoreCase));
+        if (unsigned) words.Insert(1, "unsigned");
+        return string.Join(' ', words);
     }
 
     public static ColumnRow From(ColumnDef c, IEnumerable<IndexDef> indexes) => new()
     {
         OriginalName = c.OriginalName,
         Name = c.Name,
-        Type = c.Type.Replace(" unsigned", "", StringComparison.OrdinalIgnoreCase),
-        Unsigned = c.Type.Contains("unsigned", StringComparison.OrdinalIgnoreCase),
+        Type = WithUnsigned(c.Type, false),
+        Unsigned = WithUnsigned(c.Type, false) != c.Type.Trim(),
         NotNull = !c.Nullable,
         PrimaryKey = indexes.Any(i => i.Kind == IndexKind.Primary && i.Columns.Contains(c.Name, StringComparer.OrdinalIgnoreCase)),
         Unique = indexes.Any(i => i.Kind == IndexKind.Unique && i.Columns.Count == 1 && i.Columns[0].Equals(c.Name, StringComparison.OrdinalIgnoreCase)),
@@ -53,6 +64,10 @@ public sealed partial class ColumnRow : ObservableObject
         Comment = c.Comment,
         Generated = c.GeneratedExpression,
         Stored = c.GeneratedStored,
+        Charset = c.Charset,
+        Collation = c.Collation,
+        Invisible = c.Invisible,
+        Check = c.Check,
     };
 }
 
@@ -130,9 +145,15 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     public ObservableCollection<ColumnRow> Columns { get; } = [];
     public ObservableCollection<IndexRow> Indexes { get; } = [];
     public ObservableCollection<ForeignKeyRow> ForeignKeys { get; } = [];
+    /// <summary>The table's triggers (as on the server: each is edited in its own tab, not by Apply here).</summary>
+    public ObservableCollection<TriggerInfo> Triggers { get; } = [];
     public ObservableCollection<string> Engines { get; } = ["InnoDB", "Aria", "MyISAM", "MEMORY"];
     public ObservableCollection<string> Collations { get; } = [];
     public static IndexKind[] IndexKinds { get; } = Enum.GetValues<IndexKind>();
+    public static Avalonia.Data.Converters.IValueConverter TriggerNote { get; } = new Avalonia.Data.Converters.FuncValueConverter<bool, string>(isNew =>
+        isNew ? "Apply the new table first, then add its triggers." : "Each trigger opens in its own tab; Apply there puts it in place.");
+    public static Avalonia.Data.Converters.IValueConverter OneLine { get; } = new Avalonia.Data.Converters.FuncValueConverter<string?, string>(s =>
+        string.Join(' ', (s ?? "").Split((char[])['\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
     public static string[] FkActions { get; } = ["RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"];
     public static string[] CommonTypes { get; } =
     [
@@ -149,6 +170,7 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     [ObservableProperty] private ColumnRow? _selectedColumn;
     [ObservableProperty] private IndexRow? _selectedIndex;
     [ObservableProperty] private ForeignKeyRow? _selectedForeignKey;
+    [ObservableProperty] private TriggerInfo? _selectedTrigger;
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _preview = "";
 
@@ -174,8 +196,10 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
             _connection.Schemas.Invalidate(Schema);
             var s = await _connection.Schemas.GetSchemaAsync(Schema);
             if (s.FindTable(table) is not { } t) { Error = $"Table {table} not found."; return; }
-            var def = TableDef.From(t, await _connection.Schemas.GetIndexesAsync(Schema, table), await _connection.Schemas.GetForeignKeysAsync(Schema, table));
+            var def = TableDef.From(t, await _connection.Schemas.GetIndexesAsync(Schema, table), await _connection.Schemas.GetForeignKeysAsync(Schema, table),
+                await _connection.Schemas.GetColumnChecksAsync(Schema, table));
             Show(def);
+            ShowTriggers(s);
         }
         catch (Exception e) { Error = e.Message; }
     }
@@ -205,11 +229,77 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         OnPropertyChanged(nameof(IsNew));
     }
 
+    private void ShowTriggers(SchemaInfo s)
+    {
+        var name = _original?.Name;
+        Triggers.Clear();
+        foreach (var tr in s.Triggers.Where(tr => tr.Table.Equals(name, StringComparison.OrdinalIgnoreCase))
+                     .OrderBy(tr => tr.Event).ThenBy(tr => tr.Timing == "BEFORE" ? 0 : 1).ThenBy(tr => tr.Name))
+            Triggers.Add(tr);
+    }
+
+    /// <summary>Reads the triggers again (after one was changed in its own tab).</summary>
+    [RelayCommand]
+    private async Task RefreshTriggers()
+    {
+        if (_original is null) return;
+        try
+        {
+            _connection.Schemas.Invalidate(Schema);
+            ShowTriggers(await _connection.Schemas.GetSchemaAsync(Schema));
+        }
+        catch (Exception e) { Error = e.Message; }
+    }
+
+    [RelayCommand]
+    private void AddTrigger()
+    {
+        if (_original is null) return;
+        var name = $"{_original.Name}_before_insert";
+        for (var n = 2; Triggers.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = $"{_original.Name}_before_insert_{n}";
+        _shell.OpenDocument(new ObjectEditorViewModel(_connection, _shell, Schema, "TRIGGER", null,
+            ObjectScript.Template("TRIGGER", name, _original.Name), savedEdited: true));
+    }
+
+    [RelayCommand]
+    private void EditTrigger(TriggerInfo? trigger)
+    {
+        if ((trigger ?? SelectedTrigger) is not { } t) return;
+        _shell.OpenOrActivate<ObjectEditorViewModel>(e => e.Connection == _connection && e.IsFor(Schema, "TRIGGER", t.Name),
+            () => new ObjectEditorViewModel(_connection, _shell, Schema, "TRIGGER", t.Name, null, savedEdited: false));
+    }
+
+    [RelayCommand]
+    private async Task DropTrigger()
+    {
+        if (SelectedTrigger is not { } t) return;
+        var sql = $"DROP TRIGGER {SqlQuote.Qualified(Schema, t.Name)}";
+        if (!await _shell.Dialogs.ConfirmAsync("Drop trigger", $"Drop the trigger {t.Name}? This can't be undone.", "Drop", sql)) return;
+        var entry = _shell.Output.Add(_connection.Name, sql, "Running…", OutputStatus.Running);
+        try
+        {
+            await _connection.Meta.ExecuteAsync(sql);
+            entry.Status = OutputStatus.Ok;
+            entry.Message = "Dropped";
+            _shell.History.Add(_connection.Name, sql);
+            SqlEditorViewModel.Navigator?.RefreshSchema(_connection, Schema);
+            await RefreshTriggers();
+        }
+        catch (Exception e)
+        {
+            entry.Status = OutputStatus.Error;
+            entry.Message = e.Message;
+            Error = e.Message;
+        }
+    }
+
     /// <summary>The definition as edited: PK/UQ ticks in the column grid become indexes.</summary>
     private TableDef Build()
     {
         var cols = Columns.Where(c => c.Name.Trim().Length > 0).ToList();
-        var indexes = Indexes.Select(i => i.ToDef()).Where(i => i.Kind != IndexKind.Primary).ToList();
+        // the index grid still names a renamed column by its old name: it means the same column
+        var renames = DdlGenerator.Renames(new TableDef { Columns = cols.Select(c => c.ToDef()).ToList() });
+        var indexes = Indexes.Select(i => i.ToDef().WithRenames(renames)).Where(i => i.Kind != IndexKind.Primary).ToList();
         var pk = cols.Where(c => c.PrimaryKey).Select(c => c.Name.Trim()).ToList();
         if (pk.Count > 0) indexes.Insert(0, new IndexDef { Name = "PRIMARY", Kind = IndexKind.Primary, Columns = pk });
         foreach (var c in cols.Where(c => c.Unique && !c.PrimaryKey))

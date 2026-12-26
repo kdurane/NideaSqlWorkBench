@@ -66,6 +66,38 @@ public class DdlTests
         var sql = DdlGenerator.AlterTable(o, o with { Name = "t2", Comment = "hello" });
         Assert.Equal("ALTER TABLE `shop`.`t`\n  COMMENT='hello';\nRENAME TABLE `shop`.`t` TO `shop`.`t2`", sql);
     }
+
+    [Fact]
+    public void ModifyKeepsCharsetInvisibleAndCheck()
+    {
+        var c = new ColumnDef
+        {
+            Name = "code", OriginalName = "code", Type = "varchar(10)", Nullable = false, Default = "'x'", Charset = "latin1",
+            Collation = "latin1_swedish_ci", Invisible = true, Check = "`code` <> ''", Comment = "c",
+        };
+        Assert.Equal("`code` varchar(10) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL DEFAULT 'x' INVISIBLE COMMENT 'c' CHECK (`code` <> '')", c.Definition());
+        // after a change to a non-text type the character set would be an error: left out
+        Assert.Equal("`code` int(11) NOT NULL DEFAULT 'x' INVISIBLE COMMENT 'c' CHECK (`code` <> '')", (c with { Type = "int(11)" }).Definition());
+    }
+
+    [Fact]
+    public void RenamingAColumnKeepsItsIndexes()
+    {
+        var o = Original() with { Indexes = [.. Original().Indexes, new IndexDef { Name = "name_UNIQUE", Kind = IndexKind.Unique, Columns = ["name(10) DESC"] }] };
+        var n = o with
+        {
+            Columns = [o.Columns[0], o.Columns[1] with { Name = "title" }, o.Columns[2]],
+            Indexes = [o.Indexes[0], new IndexDef { Name = "name_UNIQUE", Kind = IndexKind.Unique, Columns = ["title(10) DESC"] }],
+        };
+        Assert.Equal("ALTER TABLE `shop`.`t`\n  CHANGE COLUMN `name` `title` varchar(50) NULL DEFAULT NULL", DdlGenerator.AlterTable(o, n));
+    }
+
+    [Fact]
+    public void IndexColumnsKeepPrefixAndDirection()
+    {
+        Assert.Equal(("code", "(4) DESC"), IndexDef.SplitColumn("code(4) desc"));
+        Assert.Equal("KEY `ix` (`a` DESC, `b`(4))", new IndexDef { Name = "ix", Columns = ["a DESC", "b(4)"] }.Definition());
+    }
 }
 
 public class DumpTests
@@ -107,4 +139,5 @@ public class ForeignKeyDdlTests
         var sql = DdlGenerator.AlterTable(T(Fk()), T(Fk("SET NULL")));
         Assert.Equal("ALTER TABLE `shop`.`orders`\n  DROP FOREIGN KEY `fk_c`;\nALTER TABLE `shop`.`orders`\n  ADD CONSTRAINT `fk_c` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE SET NULL ON UPDATE RESTRICT", sql);
     }
+
 }

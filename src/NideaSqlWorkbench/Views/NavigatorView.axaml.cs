@@ -48,7 +48,13 @@ public partial class NavigatorView : UserControl
         {
             case NavKind.Schema:
                 items.Add(Item("Set as Default Schema", vm.SetDefaultSchemaCommand));
-                items.Add(Item("Create Table…", vm.CreateTableCommand));
+                var create = new MenuItem { Header = "Create" };
+                create.Items.Add(Item("Table…", vm.CreateTableCommand));
+                create.Items.Add(Item("View…", vm.CreateNewCommand, "VIEW"));
+                create.Items.Add(Item("Stored Procedure…", vm.CreateNewCommand, "PROCEDURE"));
+                create.Items.Add(Item("Function…", vm.CreateNewCommand, "FUNCTION"));
+                create.Items.Add(Item("Event…", vm.CreateNewCommand, "EVENT"));
+                items.Add(create);
                 items.Add(new Separator());
                 items.Add(Item("Copy Name", vm.CopyNameCommand));
                 items.Add(Item("Copy CREATE Statement", vm.CopyCreateCommand));
@@ -76,6 +82,7 @@ public partial class NavigatorView : UserControl
                 items.Add(Item("Table Data Export…", vm.TableDataExportCommand));
                 items.Add(new Separator());
                 items.Add(Item("Create Table…", vm.CreateTableCommand));
+                items.Add(Item("Create Trigger…", vm.CreateObjectCommand));
                 items.Add(Item("Truncate Table…", vm.TruncateCommand));
                 items.Add(Item("Drop Table…", vm.DropCommand));
                 break;
@@ -112,6 +119,12 @@ public partial class NavigatorView : UserControl
                 break;
             case NavKind.FunctionsFolder:
                 items.Add(Item("Create Function…", vm.CreateObjectCommand));
+                break;
+            case NavKind.EventsFolder:
+                items.Add(Item("Create Event…", vm.CreateObjectCommand));
+                break;
+            case NavKind.TriggersFolder:
+                items.Add(Item("Create Trigger…", vm.CreateObjectCommand));
                 break;
         }
         if (items.Count > 0) items.Add(new Separator());

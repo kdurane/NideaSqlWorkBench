@@ -204,7 +204,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
                 {
                     Loader = n => LoadColumnsAsync(conn, n, schema, v.Name),
                 })));
-                if (seqs.Count > 0 || !filterObjects)
+                if (seqs.Count > 0)   // MariaDB sequences (CREATE SEQUENCE): only shown when the schema has some
                     node.Children.Add(Folder(NavKind.SequencesFolder, "Sequences", schema, seqs.Select(s => new NavNode(NavKind.Sequence, s.Name, schema, s.Name))));
                 node.Children.Add(Folder(NavKind.ProceduresFolder, "Stored Procedures", schema, procs.Select(p => new NavNode(NavKind.Procedure, p.Name, schema, p.Name) { ToolTip = p.Comment })));
                 node.Children.Add(Folder(NavKind.FunctionsFolder, "Functions", schema, funcs.Select(f => new NavNode(NavKind.Function, f.Name, schema, f.Name) { Detail = f.Returns, ToolTip = f.Comment })));
@@ -507,10 +507,45 @@ public sealed partial class NavigatorViewModel : ObservableObject
             NavKind.ProceduresFolder or NavKind.Procedure => "PROCEDURE",
             NavKind.FunctionsFolder or NavKind.Function => "FUNCTION",
             NavKind.EventsFolder or NavKind.Event => "EVENT",
+            NavKind.TriggersFolder or NavKind.Table => "TRIGGER",
             _ => null,
         };
         if (type is null) return;
-        _shell.OpenDocument(new ObjectEditorViewModel(conn, _shell, node.Schema, type, null, ObjectScript.Template(type, "new_" + type.ToLowerInvariant()), savedEdited: true));
+        OpenNewObject(conn, node.Schema, type, type == "TRIGGER" ? node.Table : null);
+    }
+
+    private void OpenNewObject(ServerConnection conn, string schema, string type, string? table = null)
+    {
+        var name = type == "TRIGGER" && table is not null ? $"{table}_before_insert" : "new_" + type.ToLowerInvariant();
+        _shell.OpenDocument(new ObjectEditorViewModel(conn, _shell, schema, type, null, ObjectScript.Template(type, name, table), savedEdited: true));
+    }
+
+    /// <summary>
+    /// The schema a "new …" button creates in: the one of the row selected in the navigator, else the SQL tab's
+    /// default schema.
+    /// </summary>
+    public string? TargetSchema() =>
+        SelectedNode is { Schema.Length: > 0 } n ? n.Schema
+        : (_shell.ActiveDocument as SqlEditorViewModel)?.CurrentSchema is { Length: > 0 } s ? s : null;
+
+    /// <summary>The toolbar's / + menu's new object buttons: SCHEMA, TABLE, VIEW, PROCEDURE, FUNCTION or EVENT.</summary>
+    [RelayCommand]
+    private async Task CreateNew(string? type)
+    {
+        if (SelectedConnection is not { } conn || type is null) return;
+        if (type == "SCHEMA")
+        {
+            await CreateSchema();
+            return;
+        }
+        if (TargetSchema() is not { } schema)
+        {
+            await _shell.Dialogs.ShowInfoAsync("New " + type.ToLowerInvariant(),
+                "Select a schema in the Navigator first (or set a default schema), so the new object knows where to go.");
+            return;
+        }
+        if (type == "TABLE") _shell.OpenDocument(new TableEditorViewModel(conn, _shell, schema, null));
+        else OpenNewObject(conn, schema, type);
     }
 
     [RelayCommand]

@@ -2,6 +2,7 @@
     x:Class="NideaSqlWorkbench.Views.TableEditorView"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:core="using:NideaSqlWorkbench.Core.Schema"
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     x:DataType="vm:TableEditorViewModel"
     Background="{DynamicResource AppPanelBackgroundBrush}">
@@ -204,6 +205,41 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Triggers">
+                <DockPanel>
+                    <Border Classes="toolbar" DockPanel.Dock="Top">
+                        <StackPanel Orientation="Horizontal" Spacing="1">
+                            <Button Classes="tool" Command="{Binding AddTriggerCommand}" IsEnabled="{Binding !IsNew}" ToolTip.Tip="Add a trigger (opens it in its own tab)">
+                                <PathIcon Data="{StaticResource Icon.Plus}" />
+                            </Button>
+                            <Button Classes="tool" Command="{Binding DropTriggerCommand}" IsEnabled="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="Drop the selected trigger">
+                                <PathIcon Data="{StaticResource Icon.Minus}" />
+                            </Button>
+                            <Button Classes="tool" Command="{Binding EditTriggerCommand}" IsEnabled="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="Edit the selected trigger in its own tab (or double-click it)">
+                                <PathIcon Data="{StaticResource Icon.Edit}" />
+                            </Button>
+                            <Button Classes="tool" Command="{Binding RefreshTriggersCommand}" IsEnabled="{Binding !IsNew}" ToolTip.Tip="Read the triggers again">
+                                <PathIcon Data="{StaticResource Icon.Refresh}" />
+                            </Button>
+                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="11.5"
+                                       Text="{Binding IsNew, Converter={x:Static vm:TableEditorViewModel.TriggerNote}}" />
+                        </StackPanel>
+                    </Border>
+                    <Grid RowDefinitions="*,4,*">
+                        <DataGrid Name="TriggerGrid" AutoGenerateColumns="False" CanUserSortColumns="False" IsReadOnly="True" ItemsSource="{Binding Triggers}" SelectedItem="{Binding SelectedTrigger}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Width="240" x:DataType="core:TriggerInfo" Binding="{Binding Name}" Header="Trigger" />
+                                <DataGridTextColumn Width="90" x:DataType="core:TriggerInfo" Binding="{Binding Timing}" Header="Timing" />
+                                <DataGridTextColumn Width="90" x:DataType="core:TriggerInfo" Binding="{Binding Event}" Header="Event" />
+                                <DataGridTextColumn Width="*" x:DataType="core:TriggerInfo" Binding="{Binding Statement, Converter={x:Static vm:TableEditorViewModel.OneLine}}" Header="Statement" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" />
+                        <TextBox Grid.Row="2" Margin="0" AcceptsReturn="True" BorderThickness="0,1,0,0" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True"
+                                 Text="{Binding SelectedTrigger.Statement, FallbackValue=''}" VerticalContentAlignment="Top" />
+                    </Grid>
                 </DockPanel>
             </TabItem>
             <TabItem Header="Options">

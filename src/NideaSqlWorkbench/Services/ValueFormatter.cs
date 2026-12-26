@@ -15,7 +15,7 @@ public static class ValueFormatter
         DateTime d => d.TimeOfDay == TimeSpan.Zero && d.Kind == DateTimeKind.Unspecified
             ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == "0001-01-01" ? "0000-00-00" : SqlQuote.FormatDateTime(d)
             : SqlQuote.FormatDateTime(d),
-        MySqlDateTime md => md.IsValidDateTime ? SqlQuote.FormatDateTime(md.GetDateTime()) : $"{md.Year:0000}-{md.Month:00}-{md.Day:00} {md.Hour:00}:{md.Minute:00}:{md.Second:00}",
+        MySqlDateTime md => SqlQuote.FormatDateTime(md),
         DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         TimeSpan t => SqlQuote.FormatTime(t),
         float f => f.ToString("R", CultureInfo.InvariantCulture),

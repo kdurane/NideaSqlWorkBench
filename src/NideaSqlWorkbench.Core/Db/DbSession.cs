@@ -19,6 +19,9 @@ public sealed class DbSession : IAsyncDisposable
     private readonly Func<CancellationToken, Task>? _beforeConnect;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MySqlConnection? _connection;
+    private readonly List<(string Level, int Code, string Message)> _infoWarnings = [];
+    // table keys looked up for editable results; kept briefly (another tab may ALTER the table)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Schema, string Table), (List<string> Key, long Ticks)> _tableKeys = new();
 
     /// <param name="beforeConnect">Run before each connect (an SSH tunnel making sure it's up).</param>
     public DbSession(ConnectionProfile profile, string? password, string? hostOverride = null, int? portOverride = null,
@@ -47,26 +50,58 @@ public sealed class DbSession : IAsyncDisposable
         if (_beforeConnect is not null) await _beforeConnect(ct);
         var cs = ConnectionFactory.Build(_profile, _password, null, _host, _port);
         var c = new MySqlConnection(cs.ConnectionString);
+        c.InfoMessage += (_, e) => _infoWarnings.AddRange(e.Errors.Select(w => (w.Level, (int)w.ErrorCode, w.Message)));
         await c.OpenAsync(ct);
         _connection = c;
         ServerVersion = c.ServerVersion;
         ConnectionId = c.ServerThread;
         if (_profile.SqlMode.Length > 0)
             await ExecuteNonQueryRawAsync($"SET SESSION sql_mode = '{_profile.SqlMode.Replace("'", "''")}'", ct);
+        foreach (var sql in SessionSetup) await ExecuteNonQueryRawAsync(sql, ct);
         await RefreshSchemaAsync(ct);
     }
 
     private MySqlConnection Conn => _connection ?? throw new InvalidOperationException("Not connected.");
 
+    /// <summary>Statements run on every (re)connect, e.g. SET SESSION sql_safe_updates = 1.</summary>
+    public List<string> SessionSetup { get; } = [];
+
+    private long _lastUsed;   // Environment.TickCount64 when the connection last did something
+
+    /// <summary>
+    /// The connection was lost and opened again (server restart, idle timeout, network). Session state is gone:
+    /// user variables, temporary tables, an open transaction.
+    /// </summary>
+    public event Action? Reconnected;
+
+    // Called holding the gate.
     private async Task EnsureOpenAsync(CancellationToken ct)
     {
-        if (_connection is { State: ConnectionState.Open }) return;
+        if (_connection is { State: ConnectionState.Open })
+        {
+            // a connection the server dropped still says Open until it's used: check one that sat idle
+            var idle = Environment.TickCount64 - _lastUsed;
+            _lastUsed = Environment.TickCount64;
+            if (idle < 10_000 || await _connection.PingAsync(ct)) return;
+        }
         // reconnect after a dropped connection (server restart, idle timeout)
+        var wasOpen = _connection is not null;
         var schema = CurrentSchema;
-        if (_connection is not null) await _connection.DisposeAsync();
+        if (_connection is not null)
+        {
+            try { await _connection.DisposeAsync(); }
+            catch (Exception e) when (e is MySqlException or IOException or System.Net.Sockets.SocketException) { }
+        }
         _connection = null;
         await OpenAsync(ct);
-        if (!string.IsNullOrEmpty(schema)) await UseSchemaAsync(schema, ct);
+        _lastUsed = Environment.TickCount64;
+        if (!string.IsNullOrEmpty(schema) && schema != CurrentSchema)
+        {
+            // not UseSchemaAsync: the gate is already held
+            await ExecuteNonQueryRawAsync("USE " + SqlQuote.Identifier(schema), ct);
+            await RefreshSchemaAsync(ct);
+        }
+        if (wasOpen) Reconnected?.Invoke();
     }
 
     private async Task RefreshSchemaAsync(CancellationToken ct)
@@ -112,6 +147,7 @@ public sealed class DbSession : IAsyncDisposable
             using var reg = ct.Register(() => _ = KillQueryAsync());
             for (var i = 0; i < statements.Count; i++)
             {
+                if (ct.IsCancellationRequested) break;   // Stop pressed between statements: KILL QUERY found nothing to kill
                 var results = await ExecuteOneAsync(statements[i], i, rowLimit, ct);
                 foreach (var r in results) onResult(r);
                 if (results.Any(r => r.Error is not null) && (!continueOnError || ct.IsCancellationRequested))
@@ -119,12 +155,17 @@ public sealed class DbSession : IAsyncDisposable
             }
             if (IsOpen) await RefreshSchemaAsync(CancellationToken.None);
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _lastUsed = Environment.TickCount64;
+            _gate.Release();
+        }
     }
 
     private async Task<List<QueryResult>> ExecuteOneAsync(SqlStatement statement, int index, int rowLimit, CancellationToken ct)
     {
         var results = new List<QueryResult>();
+        _infoWarnings.Clear();   // left over from other queries on this session
         var sql = RowLimiter.Apply(statement.Text, rowLimit, out var limited);
         var sw = Stopwatch.StartNew();
         try
@@ -143,16 +184,7 @@ public sealed class DbSession : IAsyncDisposable
                     while (await reader.ReadAsync(CancellationToken.None))
                     {
                         var row = new object?[reader.FieldCount];
-                        for (var c = 0; c < row.Length; c++)
-                        {
-                            object? v;
-                            try { v = reader.IsDBNull(c) ? null : reader.GetValue(c); }
-                            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
-                            {
-                                v = reader.GetString(c);   // values the driver can't map (odd dates...): show the text
-                            }
-                            row[c] = v;
-                        }
+                        for (var c = 0; c < row.Length; c++) row[c] = ReadValue(reader, c);
                         rows.Add(row);
                     }
                     result = new QueryResult
@@ -185,20 +217,81 @@ public sealed class DbSession : IAsyncDisposable
             results.Add(new QueryResult { Sql = statement.Text, StatementIndex = index, Line = statement.Line, Duration = sw.Elapsed, Error = e.Message });
         }
 
-        // warnings for the last statement
+        // Warnings for the last statement. Not by always running SHOW WARNINGS: that resets ROW_COUNT() for the user's
+        // next statement. Statements without a result set report warnings through InfoMessage (the driver reads them only
+        // when the server says there are some, as the mysql client does). The driver doesn't flag warnings after a result
+        // set, so a SELECT gets SHOW WARNINGS (safe there: it keeps FOUND_ROWS(), and ROW_COUNT() after a SELECT is -1 anyway).
         if (IsOpen && results.Count > 0 && results[^1].Error is null)
         {
-            try
+            var last = results[^1];
+            if (_infoWarnings.Count > 0)
+                last.Warnings.AddRange(_infoWarnings);
+            else if (last.HasResultSet)
             {
-                await using var w = new MySqlCommand("SHOW WARNINGS", Conn);
-                await using var wr = await w.ExecuteReaderAsync(CancellationToken.None);
-                while (await wr.ReadAsync(CancellationToken.None))
-                    results[^1].Warnings.Add((wr.GetString(0), wr.GetInt32(1), wr.GetString(2)));
-                results[^1].WarningCount = results[^1].Warnings.Count;
+                try
+                {
+                    await using var w = new MySqlCommand("SHOW WARNINGS", Conn);
+                    await using var wr = await w.ExecuteReaderAsync(CancellationToken.None);
+                    while (await wr.ReadAsync(CancellationToken.None))
+                        last.Warnings.Add((wr.GetString(0), wr.GetInt32(1), wr.GetString(2)));
+                }
+                catch (MySqlException) { }
             }
-            catch (MySqlException) { }
+            last.WarningCount = last.Warnings.Count;
         }
+        _infoWarnings.Clear();
         return results;
+    }
+
+    /// <summary>
+    /// The columns that identify a row: the primary key's, else those of the first unique key on NOT NULL columns, else
+    /// none (or a view). Run on the metadata session, not an editor's: any query in between resets FOUND_ROWS().
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetTableKeyAsync(string schema, string table, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await EnsureOpenAsync(ct);
+            return await TableKeyAsync(schema, table);
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Forget cached table keys (after DDL; callable from any thread).</summary>
+    public void ForgetTableKeys() => _tableKeys.Clear();
+
+    private async Task<List<string>> TableKeyAsync(string schema, string table)
+    {
+        if (_tableKeys.TryGetValue((schema, table), out var cached) && Environment.TickCount64 - cached.Ticks < 30_000) return cached.Key;
+        const string sql = "SELECT INDEX_NAME, COLUMN_NAME, NULLABLE FROM information_schema.STATISTICS " +
+                           "WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t AND NON_UNIQUE = 0 " +
+                           "ORDER BY INDEX_NAME <> 'PRIMARY', INDEX_NAME, SEQ_IN_INDEX";
+        await using var cmd = new MySqlCommand(sql, Conn);
+        cmd.Parameters.AddWithValue("@s", schema);
+        cmd.Parameters.AddWithValue("@t", table);
+        var indexes = new List<(string Index, List<string> Columns, bool Nullable)>();
+        await using (var reader = await cmd.ExecuteReaderAsync(CancellationToken.None))
+        {
+            while (await reader.ReadAsync(CancellationToken.None))
+            {
+                var name = reader.GetString(0);
+                if (indexes.Count == 0 || indexes[^1].Index != name) indexes.Add((name, [], false));
+                var last = indexes[^1];
+                last.Columns.Add(reader.GetString(1));
+                indexes[^1] = last with { Nullable = last.Nullable || reader.GetString(2) == "YES" };
+            }
+        }
+        var key = indexes.FirstOrDefault(i => i.Index == "PRIMARY" || !i.Nullable).Columns ?? [];
+        _tableKeys[(schema, table)] = (key, Environment.TickCount64);
+        return key;
+    }
+
+    /// <summary>A cell as the grid shows it; values the driver can't map (odd dates...) as their text.</summary>
+    internal static object? ReadValue(MySqlDataReader reader, int c)
+    {
+        try { return reader.IsDBNull(c) ? null : reader.GetValue(c); }
+        catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { return reader.GetString(c); }
     }
 
     private static List<ResultColumn> ReadColumns(MySqlDataReader reader)
@@ -308,7 +401,7 @@ public sealed class DbSession : IAsyncDisposable
             await using var cmd = new MySqlCommand($"KILL QUERY {ConnectionId}", c);
             await cmd.ExecuteNonQueryAsync();
         }
-        catch (MySqlException) { }
+        catch (Exception) { }   // best effort, run fire-and-forget from a cancel: never throw unobserved
     }
 
     public async ValueTask DisposeAsync()

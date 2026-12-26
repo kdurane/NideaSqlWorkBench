@@ -178,13 +178,30 @@ public sealed class SchemaCache(DbSession? session)
     {
         var rows = await Session.QueryAsync(
             """
-            SELECT INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, SUB_PART, INDEX_COMMENT
+            SELECT INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, SUB_PART, INDEX_COMMENT, COLLATION
             FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t ORDER BY INDEX_NAME = 'PRIMARY' DESC, INDEX_NAME, SEQ_IN_INDEX
             """, ct, ("@s", schema), ("@t", table));
         return rows.GroupBy(r => (string)r[0]!)
             .Select(g => new IndexInfo(g.Key, Convert.ToInt64(g.First()[1]) == 0, g.First()[2] as string ?? "",
-                g.Select(r => r[4] is null ? (string)r[3]! : $"{r[3]}({r[4]})").ToList(), g.First()[5] as string ?? ""))
+                g.Select(r => (r[4] is null ? (string)r[3]! : $"{r[3]}({r[4]})") + (r[6] as string == "D" ? " DESC" : "")).ToList(),
+                g.First()[5] as string ?? ""))
             .ToList();
+    }
+
+    /// <summary>
+    /// Column-level CHECK constraints by column (MariaDB keeps them with the column: a MODIFY without them drops them;
+    /// the JSON type's json_valid() check is one). Empty where the server has no LEVEL column (MySQL, old MariaDB).
+    /// </summary>
+    public async Task<Dictionary<string, string>> GetColumnChecksAsync(string schema, string table, CancellationToken ct = default)
+    {
+        try
+        {
+            return (await Session.QueryAsync(
+                    "SELECT CONSTRAINT_NAME, CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = @s AND TABLE_NAME = @t AND LEVEL = 'Column'",
+                    ct, ("@s", schema), ("@t", table)))
+                .ToDictionary(r => (string)r[0]!, r => (string)r[1]!, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (MySqlConnector.MySqlException) { return new(StringComparer.OrdinalIgnoreCase); }
     }
 
     public async Task<List<ForeignKeyInfo>> GetForeignKeysAsync(string schema, string table, CancellationToken ct = default)
@@ -210,8 +227,9 @@ public sealed class SchemaCache(DbSession? session)
         var q = SqlQuote.Qualified(schema, name);
         var rows = await Session.QueryAsync($"SHOW CREATE {objectType} {q}", ct);
         if (rows.Count == 0) return "";
-        // SHOW CREATE TABLE/VIEW: column 1; PROCEDURE/FUNCTION/TRIGGER/EVENT: column 2
-        var col = objectType is "TABLE" or "VIEW" or "SEQUENCE" or "DATABASE" ? 1 : 2;
+        // SHOW CREATE TABLE/VIEW/SEQUENCE: column 1; PROCEDURE/FUNCTION/TRIGGER: 2 (after sql_mode);
+        // EVENT: 3 (after sql_mode and time_zone)
+        var col = objectType switch { "TABLE" or "VIEW" or "SEQUENCE" or "DATABASE" => 1, "EVENT" => 3, _ => 2 };
         return rows[0].Length > col ? rows[0][col] as string ?? "" : "";
     }
 

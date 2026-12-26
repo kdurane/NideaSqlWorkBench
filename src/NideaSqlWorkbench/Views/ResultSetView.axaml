@@ -94,6 +94,12 @@
                     Classes="muted"
                     FontSize="12"
                     Text="{Binding ReadOnlyReason}" />
+                <TextBlock
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    Foreground="{DynamicResource AppErrorBrush}"
+                    Text="{Binding Status}" />
             </StackPanel>
         </Border>
         <c:DataGridView

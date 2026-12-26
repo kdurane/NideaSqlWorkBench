@@ -18,11 +18,11 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     private int _sortColumn = -1;
     private int _sortDirection;
 
-    public ResultSetViewModel(QueryResult result, int number, string? currentSchema, Func<ResultSetViewModel, Task> apply)
+    public ResultSetViewModel(QueryResult result, int number, string? currentSchema, Func<ResultSetViewModel, Task> apply, bool keyPending = false)
     {
         Result = result;
         Number = number;
-        Data = new EditableResult(result, currentSchema);
+        Data = new EditableResult(result, currentSchema, keyPending);
         _apply = apply;
         _view = Enumerable.Range(0, Data.Rows.Count).ToArray();
         Data.Changed += OnDataChanged;
@@ -51,6 +51,10 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     {
         RebuildView();
         HasChanges = Data.HasChanges;
+        // the table's key arrives after the result: editable (or not) from then
+        OnPropertyChanged(nameof(ReadOnlyReason));
+        OnPropertyChanged(nameof(IsReadOnly));
+        OnPropertyChanged(nameof(CanEdit));
     }
 
     private void RebuildView()
@@ -102,7 +106,12 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
 
     public bool TrySetValue(int row, int column, string? text)
     {
-        Data.SetValue(RowAt(row), column, text);
+        if (!Data.TrySetText(RowAt(row), column, text, out var error))
+        {
+            Status = error ?? "";
+            return false;
+        }
+        Status = "";
         return true;
     }
 
@@ -130,7 +139,11 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     }
 
     [RelayCommand]
-    private void Revert() => Data.Revert();
+    private void Revert()
+    {
+        Status = "";
+        Data.Revert();
+    }
 
     [RelayCommand]
     private Task Apply() => _apply(this);

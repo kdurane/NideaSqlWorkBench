@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using MySqlConnector;
 
 namespace NideaSqlWorkbench.Core.Sql;
 
@@ -49,6 +50,7 @@ public static class SqlQuote
         string s => String(s),
         DateTime d => "'" + FormatDateTime(d) + "'",
         DateTimeOffset d => "'" + FormatDateTime(d.UtcDateTime) + "'",
+        MySqlDateTime md => "'" + FormatDateTime(md) + "'",
         DateOnly d => "'" + d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "'",
         TimeSpan t => "'" + FormatTime(t) + "'",
         TimeOnly t => "'" + t.ToString("HH:mm:ss.FFFFFF", CultureInfo.InvariantCulture).TrimEnd('.') + "'",
@@ -64,6 +66,11 @@ public static class SqlQuote
 
     public static string FormatDateTime(DateTime d) =>
         d.ToString(d.Ticks % TimeSpan.TicksPerSecond == 0 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture);
+
+    /// <summary>A server date/time as read with AllowZeroDateTime (zero dates such as 0000-00-00 kept as they are).</summary>
+    public static string FormatDateTime(MySqlDateTime md) => md.IsValidDateTime
+        ? FormatDateTime(md.GetDateTime())
+        : $"{md.Year:0000}-{md.Month:00}-{md.Day:00} {md.Hour:00}:{md.Minute:00}:{md.Second:00}" + (md.Microsecond > 0 ? $".{md.Microsecond:000000}" : "");
 
     public static string FormatTime(TimeSpan t)
     {
