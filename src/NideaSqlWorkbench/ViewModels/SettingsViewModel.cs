@@ -16,7 +16,7 @@ public sealed partial class SettingsViewModel(AppSettings settings) : Observable
 
     private static List<string> LoadFonts()
     {
-        try { return Avalonia.Media.FontManager.Current.SystemFonts.Select(f => f.Name).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList(); }
+        try { return [.. Avalonia.Media.FontManager.Current.SystemFonts.Select(f => f.Name).Distinct().Order(StringComparer.OrdinalIgnoreCase)]; }
         catch { return []; }
     }
 

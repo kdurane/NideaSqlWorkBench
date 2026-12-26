@@ -15,9 +15,14 @@ public sealed partial class OutputEntry : ObservableObject
     public string TimeText => Time.ToString("HH:mm:ss");
     public string Connection { get; init; } = "";
     public string Action { get; init; } = "";
-    [ObservableProperty] private string _message = "";
-    [ObservableProperty] private string _duration = "";
-    [ObservableProperty] private OutputStatus _status;
+    [ObservableProperty]
+    public partial string Message { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Duration { get; set; } = "";
+
+    [ObservableProperty]
+    public partial OutputStatus Status { get; set; }
 }
 
 /// <summary>The Output panel: every statement run and its outcome, across all connections (Workbench's Action Output).</summary>
@@ -27,7 +32,8 @@ public sealed partial class OutputViewModel : ObservableObject
 
     public ObservableCollection<OutputEntry> Entries { get; } = [];
 
-    [ObservableProperty] private OutputEntry? _selected;
+    [ObservableProperty]
+    public partial OutputEntry? Selected { get; set; }
 
     public OutputEntry Add(string connection, string action, string message, OutputStatus status, string duration = "")
     {

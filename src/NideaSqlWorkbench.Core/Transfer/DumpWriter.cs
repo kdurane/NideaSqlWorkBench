@@ -17,7 +17,7 @@ public sealed class DumpOptions
     /// <summary>Table rows (INSERTs).</summary>
     public bool IncludeData { get; init; } = true;
     /// <summary>"schema.table" (lower case) whose rows are skipped even when <see cref="IncludeData"/> is on (log tables…).</summary>
-    public HashSet<string> SkipDataFor { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> SkipDataFor { get; init; } = [with(StringComparer.OrdinalIgnoreCase)];
     public bool IncludeViews { get; init; } = true;
     public bool IncludeCreateSchema { get; init; } = true;
     public bool IncludeRoutines { get; init; } = true;

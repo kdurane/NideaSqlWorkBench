@@ -11,14 +11,14 @@ public static class SqlFormatter
 {
     private const string Indent = "    ";
 
-    private static readonly HashSet<string> Clauses = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> Clauses =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "SELECT", "FROM", "WHERE", "HAVING", "LIMIT", "UNION", "EXCEPT", "INTERSECT", "VALUES", "SET", "RETURNING",
         "WINDOW", "INTO", "UPDATE", "DELETE", "INSERT", "REPLACE",
-    };
+    ];
 
-    private static readonly HashSet<string> JoinStarters = new(StringComparer.OrdinalIgnoreCase)
-        { "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "NATURAL", "STRAIGHT_JOIN", "FULL" };
+    private static readonly HashSet<string> JoinStarters = [with(StringComparer.OrdinalIgnoreCase), "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "NATURAL", "STRAIGHT_JOIN", "FULL"];
 
     public static string Format(string sql, bool upperKeywords = true)
     {
@@ -128,37 +128,37 @@ public static class SqlFormatter
             switch (t.Kind)
             {
                 case SqlTokenKind.OpenParen:
-                {
-                    var sub = NextWord(tokens, i, sql) is "SELECT" or "WITH";
-                    var afterTableName = prevPrevWord is "INTO" or "TABLE" or "JOIN" or "FROM" or "UPDATE" or "EXISTS";
-                    var callLike = prev is { Kind: SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier } pw &&
-                                   !SqlKeywords.Reserved.Contains(pw.Span(sql)) || prev is { Kind: SqlTokenKind.Word } pf && SqlKeywords.Functions.Contains(pf.Span(sql));
-                    if (prev is { Kind: SqlTokenKind.Word } pc && Clauses.Contains(pc.Text(sql))) callLike = false;   // VALUES (
-                    if (!callLike || afterTableName) Space();
-                    sb.Append('(');
-                    lineStart = false;
-                    parens.Push((sub, depth));
-                    if (sub)
                     {
-                        depth++;
-                        clause = "";
+                        var sub = NextWord(tokens, i, sql) is "SELECT" or "WITH";
+                        var afterTableName = prevPrevWord is "INTO" or "TABLE" or "JOIN" or "FROM" or "UPDATE" or "EXISTS";
+                        var callLike = prev is { Kind: SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier } pw &&
+                                       !SqlKeywords.Reserved.Contains(pw.Span(sql)) || prev is { Kind: SqlTokenKind.Word } pf && SqlKeywords.Functions.Contains(pf.Span(sql));
+                        if (prev is { Kind: SqlTokenKind.Word } pc && Clauses.Contains(pc.Text(sql))) callLike = false;   // VALUES (
+                        if (!callLike || afterTableName) Space();
+                        sb.Append('(');
+                        lineStart = false;
+                        parens.Push((sub, depth));
+                        if (sub)
+                        {
+                            depth++;
+                            clause = "";
+                        }
+                        break;
                     }
-                    break;
-                }
                 case SqlTokenKind.CloseParen:
-                {
-                    var (sub, d) = parens.Count > 0 ? parens.Pop() : (false, depth);
-                    if (sub)
                     {
-                        depth = d;
-                        NewLine(depth);
+                        var (sub, d) = parens.Count > 0 ? parens.Pop() : (false, depth);
+                        if (sub)
+                        {
+                            depth = d;
+                            NewLine(depth);
+                        }
+                        TrimTrailingSpace(sb);
+                        sb.Append(')');
+                        lineStart = false;
+                        if (sub) clause = "FROM";
+                        break;
                     }
-                    TrimTrailingSpace(sb);
-                    sb.Append(')');
-                    lineStart = false;
-                    if (sub) clause = "FROM";
-                    break;
-                }
                 case SqlTokenKind.Comma:
                     TrimTrailingSpace(sb);
                     sb.Append(',');

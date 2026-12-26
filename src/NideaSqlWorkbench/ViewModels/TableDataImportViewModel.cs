@@ -16,11 +16,18 @@ public sealed partial class ImportColumnRow : ObservableObject
     public required int Source { get; init; }
     public required string SourceName { get; init; }
     public string Sample { get; init; } = "";
-    [ObservableProperty] private bool _include = true;
+    [ObservableProperty]
+    public partial bool Include { get; set; } = true;
+
     /// <summary>The table column (existing table: picked from its columns; new table: the name to create).</summary>
-    [ObservableProperty] private string? _target;
-    [ObservableProperty] private string _sqlType = "varchar(255)";
-    [ObservableProperty] private bool _isPrimaryKey;
+    [ObservableProperty]
+    public partial string? Target { get; set; }
+
+    [ObservableProperty]
+    public partial string SqlType { get; set; } = "varchar(255)";
+
+    [ObservableProperty]
+    public partial bool IsPrimaryKey { get; set; }
 }
 
 /// <summary>
@@ -40,10 +47,10 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
         : base(connection, shell, "Table Data Import")
     {
         foreach (var s in connection.Schemas.SchemaNames.Where(s => !SchemaCache.SystemSchemas.Contains(s))) Schemas.Add(s);
-        _schema = schema ?? connection.Meta.CurrentSchema ?? Schemas.FirstOrDefault() ?? "";
-        _createNew = table is null;
         _initialTable = table;
-        _ = LoadTablesAsync();
+        CreateNew = table is null;
+        // setting Schema loads its tables (OnSchemaChanged)
+        Schema = schema ?? connection.Meta.CurrentSchema ?? Schemas.FirstOrDefault() ?? "";
     }
 
     private readonly string? _initialTable;
@@ -58,30 +65,77 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
     private static readonly char[] Delimiters = ['\0', ',', ';', '\t', '|'];
     public static string[] DuplicateOptions { get; } = ["Stop with an error", "Skip rows whose key exists", "Update rows whose key exists"];
 
-    [ObservableProperty] private string _filePath = "";
-    [ObservableProperty] private string _formatText = "";
-    [ObservableProperty] private bool _isCsv;
-    [ObservableProperty] private bool _isExcel;
-    [ObservableProperty] private bool _isJson;
-    [ObservableProperty] private int _delimiterIndex;
-    [ObservableProperty] private bool _hasHeader = true;
-    [ObservableProperty] private string? _sheet;
-    [ObservableProperty] private string _schema;
-    [ObservableProperty] private bool _createNew;
-    [ObservableProperty] private string? _targetTable;
-    [ObservableProperty] private string _newTableName = "";
-    [ObservableProperty] private bool _dropExisting;
-    [ObservableProperty] private bool _deleteExistingRows;
-    [ObservableProperty] private bool _emptyAsNull = true;
-    [ObservableProperty] private bool _strict = true;
-    [ObservableProperty] private int _duplicatesIndex;
-    [ObservableProperty] private IGridSource? _preview;
-    [ObservableProperty] private string _createSql = "";
-    [ObservableProperty] private bool _isRunning;
-    [ObservableProperty] private bool _isLoading;
-    [ObservableProperty] private double _progress;
-    [ObservableProperty] private string _status = "";
-    [ObservableProperty] private string _log = "";
+    [ObservableProperty]
+    public partial string FilePath { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string FormatText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsCsv { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsExcel { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsJson { get; set; }
+
+    [ObservableProperty]
+    public partial int DelimiterIndex { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasHeader { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string? Sheet { get; set; }
+
+    [ObservableProperty]
+    public partial string Schema { get; set; }
+
+    [ObservableProperty]
+    public partial bool CreateNew { get; set; }
+
+    [ObservableProperty]
+    public partial string? TargetTable { get; set; }
+
+    [ObservableProperty]
+    public partial string NewTableName { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool DropExisting { get; set; }
+
+    [ObservableProperty]
+    public partial bool DeleteExistingRows { get; set; }
+
+    [ObservableProperty]
+    public partial bool EmptyAsNull { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool Strict { get; set; } = true;
+
+    [ObservableProperty]
+    public partial int DuplicatesIndex { get; set; }
+
+    [ObservableProperty]
+    public partial IGridSource? Preview { get; set; }
+
+    [ObservableProperty]
+    public partial string CreateSql { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsRunning { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoading { get; set; }
+
+    [ObservableProperty]
+    public partial double Progress { get; set; }
+
+    [ObservableProperty]
+    public partial string Status { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Log { get; set; } = "";
 
     partial void OnFilePathChanged(string value)
     {
@@ -111,7 +165,7 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
 
     private static string SafeName(string name)
     {
-        var s = new string(name.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_').ToArray()).Trim('_');
+        var s = new string([.. name.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_')]).Trim('_');
         return s.Length > 64 ? s[..64] : s;
     }
 
@@ -243,7 +297,7 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
     /// <summary>Existing table: each file column goes to the table column of the same name (ignoring case, spaces and _).</summary>
     private void MapColumns()
     {
-        static string Norm(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        static string Norm(string s) => new([.. s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
         foreach (var c in Columns)
         {
             if (CreateNew)
@@ -341,7 +395,7 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
             CreateTable = CreateNew ? BuildCreate : null,
             DropExisting = CreateNew && DropExisting,
             DeleteExistingRows = !CreateNew && DeleteExistingRows,
-            Columns = mapped.Select(c => new ImportMapping(c.Source, c.Target!.Trim())).ToList(),
+            Columns = [.. mapped.Select(c => new ImportMapping(c.Source, c.Target!.Trim()))],
             EmptyAsNull = EmptyAsNull,
             Strict = Strict,
             Duplicates = (DuplicateHandling)DuplicatesIndex,

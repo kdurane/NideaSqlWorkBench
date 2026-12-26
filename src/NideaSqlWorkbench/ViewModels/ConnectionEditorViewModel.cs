@@ -17,25 +17,25 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _profile = profile;
         _manager = manager;
         IsNew = isNew;
-        _name = profile.Name;
-        _group = profile.Group;
-        _host = profile.Host;
-        _port = profile.Port;
-        _user = profile.User;
-        _defaultSchema = profile.DefaultSchema;
-        _ssl = profile.Ssl;
-        _sslCa = profile.SslCa;
-        _sslCert = profile.SslCert;
-        _sslKey = profile.SslKey;
-        _savePassword = profile.SavePassword;
-        _timeout = profile.ConnectTimeoutSeconds;
-        _sqlMode = profile.SqlMode;
-        _notes = profile.Notes;
-        _useSsh = profile.UseSsh;
-        _sshHost = profile.SshHost;
-        _sshPort = profile.SshPort;
-        _sshUser = profile.SshUser;
-        _sshKeyFile = profile.SshKeyFile;
+        Name = profile.Name;
+        Group = profile.Group;
+        Host = profile.Host;
+        Port = profile.Port;
+        User = profile.User;
+        DefaultSchema = profile.DefaultSchema;
+        Ssl = profile.Ssl;
+        SslCa = profile.SslCa;
+        SslCert = profile.SslCert;
+        SslKey = profile.SslKey;
+        SavePassword = profile.SavePassword;
+        Timeout = profile.ConnectTimeoutSeconds;
+        SqlMode = profile.SqlMode;
+        Notes = profile.Notes;
+        UseSsh = profile.UseSsh;
+        SshHost = profile.SshHost;
+        SshPort = profile.SshPort;
+        SshUser = profile.SshUser;
+        SshKeyFile = profile.SshKeyFile;
         if (!isNew) _ = LoadPasswordAsync();
     }
 
@@ -44,32 +44,79 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     public ConnectionProfile? Result { get; private set; }
     public static SslMode[] SslModes { get; } = Enum.GetValues<SslMode>();
 
-    [ObservableProperty] private string _name;
-    [ObservableProperty] private string _group;
-    [ObservableProperty] private string _host;
-    [ObservableProperty] private int _port;
-    [ObservableProperty] private string _user;
-    [ObservableProperty] private string _password = "";
-    [ObservableProperty] private bool _savePassword;
-    [ObservableProperty] private string _defaultSchema;
-    [ObservableProperty] private SslMode _ssl;
-    [ObservableProperty] private string _sslCa;
-    [ObservableProperty] private string _sslCert;
-    [ObservableProperty] private string _sslKey;
-    [ObservableProperty] private int _timeout;
-    [ObservableProperty] private string _sqlMode;
-    [ObservableProperty] private string _notes;
-    [ObservableProperty] private bool _useSsh;
-    [ObservableProperty] private string _sshHost;
-    [ObservableProperty] private int _sshPort;
-    [ObservableProperty] private string _sshUser;
-    [ObservableProperty] private string _sshKeyFile;
+    [ObservableProperty]
+    public partial string Name { get; set; }
+
+    [ObservableProperty]
+    public partial string Group { get; set; }
+
+    [ObservableProperty]
+    public partial string Host { get; set; }
+
+    [ObservableProperty]
+    public partial int Port { get; set; }
+
+    [ObservableProperty]
+    public partial string User { get; set; }
+
+    [ObservableProperty]
+    public partial string Password { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool SavePassword { get; set; }
+
+    [ObservableProperty]
+    public partial string DefaultSchema { get; set; }
+
+    [ObservableProperty]
+    public partial SslMode Ssl { get; set; }
+
+    [ObservableProperty]
+    public partial string SslCa { get; set; }
+
+    [ObservableProperty]
+    public partial string SslCert { get; set; }
+
+    [ObservableProperty]
+    public partial string SslKey { get; set; }
+
+    [ObservableProperty]
+    public partial int Timeout { get; set; }
+
+    [ObservableProperty]
+    public partial string SqlMode { get; set; }
+
+    [ObservableProperty]
+    public partial string Notes { get; set; }
+
+    [ObservableProperty]
+    public partial bool UseSsh { get; set; }
+
+    [ObservableProperty]
+    public partial string SshHost { get; set; }
+
+    [ObservableProperty]
+    public partial int SshPort { get; set; }
+
+    [ObservableProperty]
+    public partial string SshUser { get; set; }
+
+    [ObservableProperty]
+    public partial string SshKeyFile { get; set; }
+
     /// <summary>SSH password, or the key file's passphrase (kept in the keyring, never in the profile).</summary>
-    [ObservableProperty] private string _sshPassword = "";
+    [ObservableProperty]
+    public partial string SshPassword { get; set; } = "";
+
     private bool _sshPasswordLoaded;
-    [ObservableProperty] private string _testMessage = "";
-    [ObservableProperty] private bool _testFailed;
-    [ObservableProperty] private bool _isTesting;
+    [ObservableProperty]
+    public partial string TestMessage { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool TestFailed { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsTesting { get; set; }
 
     public bool KeyringAvailable => _manager.Secrets.IsAvailable;
 

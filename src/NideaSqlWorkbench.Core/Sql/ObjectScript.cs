@@ -85,8 +85,7 @@ public static class ObjectScript
         ddl = ddl.Trim().TrimEnd(';').Trim();
         var name = ParseName(ddl, type) ?? originalName ?? "";
         var list = new List<string>();
-        if (originalName is not null && !originalName.Equals(name, StringComparison.Ordinal))
-            list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(originalName)}");
+        var renamed = originalName is not null && !originalName.Equals(name, StringComparison.Ordinal);
         var canReplace = (mariaDb || type == "VIEW") && type != "EVENT" || mariaDb;
         if (canReplace)
         {
@@ -96,6 +95,8 @@ public static class ObjectScript
         else if (originalName is not null && originalName.Equals(name, StringComparison.Ordinal))
             list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(name)}");
         list.Add(ddl);
+        // a rename drops the old one only after the new one was created: a CREATE the server refuses leaves it in place
+        if (renamed) list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(originalName!)}");
         return list;
     }
 

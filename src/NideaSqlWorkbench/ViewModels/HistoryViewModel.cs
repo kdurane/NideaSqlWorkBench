@@ -10,7 +10,8 @@ public sealed partial class HistoryViewModel(HistoryService history, Shell shell
 {
     public ObservableCollection<HistoryEntry> Entries => history.Recent;
 
-    [ObservableProperty] private HistoryEntry? _selected;
+    [ObservableProperty]
+    public partial HistoryEntry? Selected { get; set; }
 
     [RelayCommand]
     private void SendToEditor(HistoryEntry? entry)

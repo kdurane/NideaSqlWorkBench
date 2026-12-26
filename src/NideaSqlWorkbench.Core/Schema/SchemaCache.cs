@@ -10,9 +10,9 @@ namespace NideaSqlWorkbench.Core.Schema;
 /// </summary>
 public sealed class SchemaCache(DbSession? session)
 {
-    private readonly Dictionary<string, SchemaInfo> _schemas = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Task<SchemaInfo>> _loading = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object _lock = new();
+    private readonly Dictionary<string, SchemaInfo> _schemas = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly Dictionary<string, Task<SchemaInfo>> _loading = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly Lock _lock = new();
 
     public DbSession Session { get; } = session!;
 
@@ -23,7 +23,7 @@ public sealed class SchemaCache(DbSession? session)
         lock (_lock)
         {
             _schemas[schema.Name] = schema;
-            SchemaNames = SchemaNames.Append(schema.Name).Distinct().ToList();
+            SchemaNames = [.. SchemaNames.Append(schema.Name).Distinct()];
         }
     }
 
@@ -32,8 +32,7 @@ public sealed class SchemaCache(DbSession? session)
     public event Action? SchemaListChanged;
     public event Action<SchemaInfo>? SchemaLoaded;
 
-    public static readonly HashSet<string> SystemSchemas = new(StringComparer.OrdinalIgnoreCase)
-        { "information_schema", "mysql", "performance_schema", "sys" };
+    public static readonly HashSet<string> SystemSchemas = [with(StringComparer.OrdinalIgnoreCase), "information_schema", "mysql", "performance_schema", "sys"];
 
     public async Task RefreshSchemaListAsync(CancellationToken ct = default)
     {
@@ -181,11 +180,10 @@ public sealed class SchemaCache(DbSession? session)
             SELECT INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, SUB_PART, INDEX_COMMENT, COLLATION
             FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t ORDER BY INDEX_NAME = 'PRIMARY' DESC, INDEX_NAME, SEQ_IN_INDEX
             """, ct, ("@s", schema), ("@t", table));
-        return rows.GroupBy(r => (string)r[0]!)
+        return [.. rows.GroupBy(r => (string)r[0]!)
             .Select(g => new IndexInfo(g.Key, Convert.ToInt64(g.First()[1]) == 0, g.First()[2] as string ?? "",
-                g.Select(r => (r[4] is null ? (string)r[3]! : $"{r[3]}({r[4]})") + (r[6] as string == "D" ? " DESC" : "")).ToList(),
-                g.First()[5] as string ?? ""))
-            .ToList();
+                [.. g.Select(r => (r[4] is null ? (string)r[3]! : $"{r[3]}({r[4]})") + (r[6] as string == "D" ? " DESC" : ""))],
+                g.First()[5] as string ?? ""))];
     }
 
     /// <summary>
@@ -201,7 +199,7 @@ public sealed class SchemaCache(DbSession? session)
                     ct, ("@s", schema), ("@t", table)))
                 .ToDictionary(r => (string)r[0]!, r => (string)r[1]!, StringComparer.OrdinalIgnoreCase);
         }
-        catch (MySqlConnector.MySqlException) { return new(StringComparer.OrdinalIgnoreCase); }
+        catch (MySqlConnector.MySqlException) { return [with(StringComparer.OrdinalIgnoreCase)]; }
     }
 
     public async Task<List<ForeignKeyInfo>> GetForeignKeysAsync(string schema, string table, CancellationToken ct = default)
@@ -216,10 +214,9 @@ public sealed class SchemaCache(DbSession? session)
             WHERE k.TABLE_SCHEMA = @s AND k.TABLE_NAME = @t AND k.REFERENCED_TABLE_NAME IS NOT NULL
             ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION
             """, ct, ("@s", schema), ("@t", table));
-        return rows.GroupBy(r => (string)r[0]!)
-            .Select(g => new ForeignKeyInfo(g.Key, g.Select(r => (string)r[1]!).ToList(), (string)g.First()[2]!, (string)g.First()[3]!,
-                g.Select(r => (string)r[4]!).ToList(), (string)g.First()[5]!, (string)g.First()[6]!))
-            .ToList();
+        return [.. rows.GroupBy(r => (string)r[0]!)
+            .Select(g => new ForeignKeyInfo(g.Key, [.. g.Select(r => (string)r[1]!)], (string)g.First()[2]!, (string)g.First()[3]!,
+                [.. g.Select(r => (string)r[4]!)], (string)g.First()[5]!, (string)g.First()[6]!))];
     }
 
     public async Task<string> GetCreateStatementAsync(string schema, string name, string objectType, CancellationToken ct = default)
@@ -234,8 +231,7 @@ public sealed class SchemaCache(DbSession? session)
     }
 
     public async Task<List<string>> GetCharsetsAsync(CancellationToken ct = default) =>
-        (await Session.QueryAsync("SELECT CHARACTER_SET_NAME FROM information_schema.CHARACTER_SETS ORDER BY 1", ct))
-        .Select(r => (string)r[0]!).ToList();
+        [.. (await Session.QueryAsync("SELECT CHARACTER_SET_NAME FROM information_schema.CHARACTER_SETS ORDER BY 1", ct)).Select(r => (string)r[0]!)];
 
     /// <summary>
     /// Full collation names (utf8mb4_uca1400_ai_ci): MariaDB 11 lists some in COLLATIONS without the character set,
@@ -245,18 +241,16 @@ public sealed class SchemaCache(DbSession? session)
     {
         try
         {
-            return (await Session.QueryAsync(
+            return [.. (await Session.QueryAsync(
                     "SELECT DISTINCT FULL_COLLATION_NAME, CHARACTER_SET_NAME FROM information_schema.COLLATION_CHARACTER_SET_APPLICABILITY ORDER BY 1", ct))
-                .Select(r => ((string)r[0]!, (string)r[1]!)).ToList();
+                .Select(r => ((string)r[0]!, (string)r[1]!))];
         }
         catch (MySqlConnector.MySqlException)
         {
-            return (await Session.QueryAsync("SELECT COLLATION_NAME, CHARACTER_SET_NAME FROM information_schema.COLLATIONS ORDER BY 1", ct))
-                .Select(r => ((string)r[0]!, (string)r[1]!)).ToList();
+            return [.. (await Session.QueryAsync("SELECT COLLATION_NAME, CHARACTER_SET_NAME FROM information_schema.COLLATIONS ORDER BY 1", ct)).Select(r => ((string)r[0]!, (string)r[1]!))];
         }
     }
 
     public async Task<List<string>> GetEnginesAsync(CancellationToken ct = default) =>
-        (await Session.QueryAsync("SELECT ENGINE FROM information_schema.ENGINES WHERE SUPPORT IN ('YES','DEFAULT') ORDER BY ENGINE", ct))
-        .Select(r => (string)r[0]!).ToList();
+        [.. (await Session.QueryAsync("SELECT ENGINE FROM information_schema.ENGINES WHERE SUPPORT IN ('YES','DEFAULT') ORDER BY ENGINE", ct)).Select(r => (string)r[0]!)];
 }

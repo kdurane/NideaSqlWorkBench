@@ -51,7 +51,7 @@ public sealed class DialogService : IDialogService
     private static IStorageProvider? Storage => Owner?.StorageProvider;
 
     private static List<FilePickerFileType> Types((string Name, string[] Patterns)[] filters) =>
-        filters.Select(f => new FilePickerFileType(f.Name) { Patterns = f.Patterns }).ToList();
+        [.. filters.Select(f => new FilePickerFileType(f.Name) { Patterns = f.Patterns })];
 
     public async Task<string?> PickOpenFileAsync(string title, params (string Name, string[] Patterns)[] filters)
     {

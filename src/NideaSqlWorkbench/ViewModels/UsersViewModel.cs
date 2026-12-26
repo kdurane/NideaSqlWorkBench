@@ -17,7 +17,8 @@ public sealed partial class PrivilegeItem(string name, string description) : Obs
 {
     public string Name { get; } = name;
     public string Description { get; } = description;
-    [ObservableProperty] private bool _isChecked;
+    [ObservableProperty]
+    public partial bool IsChecked { get; set; }
     public bool Original { get; set; }
 }
 
@@ -26,7 +27,8 @@ public sealed partial class SchemaGrant : ObservableObject
     /// <summary>The schema as the grant stores it: a pattern, '_' and '%' escaped when it means one schema.</summary>
     public required string Schema { get; init; }
     public string Display => GrantSql.DisplaySchema(Schema);
-    [ObservableProperty] private string _privileges = "";
+    [ObservableProperty]
+    public partial string Privileges { get; set; } = "";
 }
 
 /// <summary>
@@ -86,25 +88,58 @@ public sealed partial class UsersViewModel : AdminPageViewModel
     public ObservableCollection<PrivilegeItem> Privileges { get; } = [];
     public ObservableCollection<SchemaGrant> SchemaGrants { get; } = [];
     public ObservableCollection<string> SchemaNames { get; } = [];
-    public ObservableCollection<PrivilegeItem> NewSchemaPrivileges { get; } = new(SchemaPrivilegeNames.Select(p => new PrivilegeItem(p, "")));
+    public ObservableCollection<PrivilegeItem> NewSchemaPrivileges { get; } = [with(SchemaPrivilegeNames.Select(p => new PrivilegeItem(p, "")))];
 
-    [ObservableProperty] private UserAccount? _selected;
-    [ObservableProperty] private bool _isNew;
-    [ObservableProperty] private bool _hasAccount;
-    [ObservableProperty] private string _userName = "";
-    [ObservableProperty] private string _host = "%";
-    [ObservableProperty] private string _password = "";
-    [ObservableProperty] private string _confirmPassword = "";
-    [ObservableProperty] private string _authPlugin = "";
-    [ObservableProperty] private int _maxQueries;
-    [ObservableProperty] private int _maxUpdates;
-    [ObservableProperty] private int _maxConnections;
-    [ObservableProperty] private int _maxUserConnections;
-    [ObservableProperty] private string _grants = "";
-    [ObservableProperty] private string _error = "";
-    [ObservableProperty] private SchemaGrant? _selectedGrant;
-    [ObservableProperty] private string _newGrantSchema = "";
-    [ObservableProperty] private string _filter = "";
+    [ObservableProperty]
+    public partial UserAccount? Selected { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsNew { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasAccount { get; set; }
+
+    [ObservableProperty]
+    public partial string UserName { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Host { get; set; } = "%";
+
+    [ObservableProperty]
+    public partial string Password { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string ConfirmPassword { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string AuthPlugin { get; set; } = "";
+
+    [ObservableProperty]
+    public partial int MaxQueries { get; set; }
+
+    [ObservableProperty]
+    public partial int MaxUpdates { get; set; }
+
+    [ObservableProperty]
+    public partial int MaxConnections { get; set; }
+
+    [ObservableProperty]
+    public partial int MaxUserConnections { get; set; }
+
+    [ObservableProperty]
+    public partial string Grants { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
+
+    [ObservableProperty]
+    public partial SchemaGrant? SelectedGrant { get; set; }
+
+    [ObservableProperty]
+    public partial string NewGrantSchema { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Filter { get; set; } = "";
 
     private (int Q, int U, int C, int UC) _originalLimits;
 

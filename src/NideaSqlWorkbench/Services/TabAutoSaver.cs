@@ -55,7 +55,7 @@ public sealed class TabAutoSaver
         var tabs = _shell.Factory.AllDocuments().Where(d => d.Connection == conn && d is ISavedTab).ToList();
         var ws = new SavedWorkspace
         {
-            Tabs = tabs.Select(t => ((ISavedTab)t).ToSavedTab()).ToList(),
+            Tabs = [.. tabs.Select(t => ((ISavedTab)t).ToSavedTab())],
             ActiveIndex = Math.Max(0, tabs.IndexOf(_shell.ActiveDocument!)),
             ExpandedNodes = SqlEditorViewModel.Navigator?.OpenPaths(conn) ?? [],
         };

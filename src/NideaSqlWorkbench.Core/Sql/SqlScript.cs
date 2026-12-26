@@ -39,7 +39,7 @@ public static class SqlScript
             splitter.FeedLine(script.AsSpan(pos, lineEnd - pos), pos);
             pos = lineEnd;
         }
-        splitter.Finish(script.Length);
+        splitter.Finish();
         return result;
     }
 
@@ -65,7 +65,7 @@ public static class SqlScript
             pos += text.Length;
             while (pending.Count > 0) yield return pending.Dequeue();
         }
-        splitter.Finish(pos);
+        splitter.Finish();
         while (pending.Count > 0) yield return pending.Dequeue();
     }
 
@@ -99,7 +99,7 @@ public static class SqlScript
             _line++;
             if (_state == State.Normal && !_hasContent && TryDelimiterCommand(line, out var newDelimiter))
             {
-                Flush(offset);   // drops pure comments before it
+                Flush();   // drops pure comments before it
                 _delimiter = newDelimiter;
                 return;
             }
@@ -134,7 +134,7 @@ public static class SqlScript
                 if (Matches(line, i, _delimiter))
                 {
                     Append(line[segStart..i], offset + segStart);
-                    Flush(offset + i);
+                    Flush();
                     i += _delimiter.Length - 1;
                     segStart = i + 1;
                     continue;
@@ -164,7 +164,7 @@ public static class SqlScript
             Append(line[segStart..], offset + segStart);
         }
 
-        public void Finish(int end) => Flush(end);
+        public void Finish() => Flush();
 
         private void Mark(int offset)
         {
@@ -183,7 +183,7 @@ public static class SqlScript
             _text.Append(segment);
         }
 
-        private void Flush(int end)
+        private void Flush()
         {
             if (_hasContent && _start >= _textStart && _textStart >= 0)
             {

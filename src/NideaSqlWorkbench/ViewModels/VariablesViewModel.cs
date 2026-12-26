@@ -15,14 +15,21 @@ public sealed partial class VariablesViewModel : AdminPageViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowStatus), nameof(ShowSystem))]
-    private int _tabIndex = 1;   // 0 status, 1 system
+    public partial int TabIndex { get; set; } = 1;   // 0 status, 1 system
 
     public bool ShowStatus => TabIndex == 0;
     public bool ShowSystem => TabIndex == 1;
-    [ObservableProperty] private ResultSetViewModel? _status;
-    [ObservableProperty] private ResultSetViewModel? _system;
-    [ObservableProperty] private string _filter = "";
-    [ObservableProperty] private string _error = "";
+    [ObservableProperty]
+    public partial ResultSetViewModel? Status { get; set; }
+
+    [ObservableProperty]
+    public partial ResultSetViewModel? System { get; set; }
+
+    [ObservableProperty]
+    public partial string Filter { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
 
     /// <summary>The variable selected in the system grid (set by the view).</summary>
     public (string Name, string Value)? SelectedVariable { get; set; }

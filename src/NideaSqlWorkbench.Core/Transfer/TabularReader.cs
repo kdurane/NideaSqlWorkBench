@@ -302,7 +302,7 @@ internal sealed class ExcelTabularReader : TabularReader
     }
 
     public override IReadOnlyList<string> Columns => _columns;
-    public override IReadOnlyList<string> Sheets => _workbook.Worksheets.Select(w => w.Name).ToList();
+    public override IReadOnlyList<string> Sheets => [.. _workbook.Worksheets.Select(w => w.Name)];
 
     public override IEnumerable<string?[]> ReadRows()
     {

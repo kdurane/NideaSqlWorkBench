@@ -7,36 +7,79 @@ namespace NideaSqlWorkbench.Services;
 /// <summary>The user's preferences, saved as settings.json in the app's data folder.</summary>
 public sealed partial class AppSettings : ObservableObject
 {
-    [ObservableProperty] private string _theme = "Dark";
+    [ObservableProperty]
+    public partial string Theme { get; set; } = "Dark";
+
     public const string DefaultEditorFont = "JetBrains Mono, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace";
-    [ObservableProperty] private string _editorFontFamily = DefaultEditorFont;
+    [ObservableProperty]
+    public partial string EditorFontFamily { get; set; } = DefaultEditorFont;
+
     // Text size per area (Settings > Text Sizes): applied live through resources (App.ApplySettings)
     // Font per area (Settings > Fonts); empty: the interface font (the interface's own empty: the theme's)
-    [ObservableProperty] private bool _boldKeywords = true;
-    [ObservableProperty] private string _uiFontFamily = "";
-    [ObservableProperty] private string _gridFontFamily = "";
-    [ObservableProperty] private string _navigatorFontFamily = "";
-    [ObservableProperty] private string _outputFontFamily = "";
-    [ObservableProperty] private double _uiFontSize = 12.5;
-    [ObservableProperty] private double _editorFontSize = 13;
-    [ObservableProperty] private double _gridFontSize = 12.5;
-    [ObservableProperty] private double _navigatorFontSize = 12.5;
-    [ObservableProperty] private double _outputFontSize = 12;
+    [ObservableProperty]
+    public partial bool BoldKeywords { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string UiFontFamily { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string GridFontFamily { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string NavigatorFontFamily { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string OutputFontFamily { get; set; } = "";
+
+    [ObservableProperty]
+    public partial double UiFontSize { get; set; } = 12.5;
+
+    [ObservableProperty]
+    public partial double EditorFontSize { get; set; } = 13;
+
+    [ObservableProperty]
+    public partial double GridFontSize { get; set; } = 12.5;
+
+    [ObservableProperty]
+    public partial double NavigatorFontSize { get; set; } = 12.5;
+
+    [ObservableProperty]
+    public partial double OutputFontSize { get; set; } = 12;
+
     /// <summary>LIMIT added to plain SELECTs in the SQL editor (0 = don't limit).</summary>
-    [ObservableProperty] private int _rowLimit = 1000;
-    [ObservableProperty] private bool _upperCaseKeywords = true;
-    [ObservableProperty] private bool _continueOnError;
-    [ObservableProperty] private bool _showLineNumbers = true;
-    [ObservableProperty] private bool _wordWrap;
+    [ObservableProperty]
+    public partial int RowLimit { get; set; } = 1000;
+
+    [ObservableProperty]
+    public partial bool UpperCaseKeywords { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ContinueOnError { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowLineNumbers { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool WordWrap { get; set; }
+
     /// <summary>Open completion automatically while typing (otherwise Ctrl+Space only).</summary>
-    [ObservableProperty] private bool _autoCompletion = true;
+    [ObservableProperty]
+    public partial bool AutoCompletion { get; set; } = true;
+
     /// <summary>Refuse UPDATE/DELETE without a WHERE or LIMIT on a key (sql_safe_updates), like Workbench's safe mode.</summary>
-    [ObservableProperty] private bool _safeUpdates;
+    [ObservableProperty]
+    public partial bool SafeUpdates { get; set; }
+
     /// <summary>Save the open query tabs of each connection and reopen them on the next connect.</summary>
-    [ObservableProperty] private bool _restoreTabs = true;
-    [ObservableProperty] private int _autoSaveSeconds = 5;
+    [ObservableProperty]
+    public partial bool RestoreTabs { get; set; } = true;
+
+    [ObservableProperty]
+    public partial int AutoSaveSeconds { get; set; } = 5;
+
     /// <summary>Hide information_schema, mysql, performance_schema and sys in the navigator.</summary>
-    [ObservableProperty] private bool _hideSystemSchemas = true;
+    [ObservableProperty]
+    public partial bool HideSystemSchemas { get; set; } = true;
 
     private static string FilePath => AppPaths.File("settings.json");
 

@@ -10,29 +10,20 @@ namespace NideaSqlWorkbench.Core.Db;
 /// One open connection to a server, used by one SQL editor tab (or the navigator). Runs one thing at a time; a running
 /// query is cancelled with KILL QUERY from a second, short-lived connection.
 /// </summary>
-public sealed class DbSession : IAsyncDisposable
+/// <param name="beforeConnect">Run before each connect (an SSH tunnel making sure it's up).</param>
+public sealed class DbSession(ConnectionProfile profile, string? password, string? hostOverride = null, int? portOverride = null,
+    Func<CancellationToken, Task>? beforeConnect = null) : IAsyncDisposable
 {
-    private readonly ConnectionProfile _profile;
-    private readonly string? _password;
-    private readonly string? _host;
-    private readonly int? _port;
-    private readonly Func<CancellationToken, Task>? _beforeConnect;
+    private readonly ConnectionProfile _profile = profile;
+    private readonly string? _password = password;
+    private readonly string? _host = hostOverride;
+    private readonly int? _port = portOverride;
+    private readonly Func<CancellationToken, Task>? _beforeConnect = beforeConnect;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MySqlConnection? _connection;
     private readonly List<(string Level, int Code, string Message)> _infoWarnings = [];
     // table keys looked up for editable results; kept briefly (another tab may ALTER the table)
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Schema, string Table), (List<string> Key, long Ticks)> _tableKeys = new();
-
-    /// <param name="beforeConnect">Run before each connect (an SSH tunnel making sure it's up).</param>
-    public DbSession(ConnectionProfile profile, string? password, string? hostOverride = null, int? portOverride = null,
-        Func<CancellationToken, Task>? beforeConnect = null)
-    {
-        _beforeConnect = beforeConnect;
-        _profile = profile;
-        _password = password;
-        _host = hostOverride;
-        _port = portOverride;
-    }
 
     public ConnectionProfile Profile => _profile;
     public string ServerVersion { get; private set; } = "";
@@ -189,8 +180,14 @@ public sealed class DbSession : IAsyncDisposable
                     }
                     result = new QueryResult
                     {
-                        Sql = statement.Text, StatementIndex = index, Line = statement.Line, Columns = columns, Rows = rows,
-                        LimitApplied = limited && rows.Count >= rowLimit, Duration = duration, FetchDuration = fetch.Elapsed,
+                        Sql = statement.Text,
+                        StatementIndex = index,
+                        Line = statement.Line,
+                        Columns = columns,
+                        Rows = rows,
+                        LimitApplied = limited && rows.Count >= rowLimit,
+                        Duration = duration,
+                        FetchDuration = fetch.Elapsed,
                     };
                 }
                 else
@@ -207,8 +204,12 @@ public sealed class DbSession : IAsyncDisposable
         {
             results.Add(new QueryResult
             {
-                Sql = statement.Text, StatementIndex = index, Line = statement.Line, Duration = sw.Elapsed,
-                Error = e.Message, ErrorCode = e.Number,
+                Sql = statement.Text,
+                StatementIndex = index,
+                Line = statement.Line,
+                Duration = sw.Elapsed,
+                Error = e.Message,
+                ErrorCode = e.Number,
                 Cancelled = ct.IsCancellationRequested || e.ErrorCode == MySqlErrorCode.QueryInterrupted,
             });
         }

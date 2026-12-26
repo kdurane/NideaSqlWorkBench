@@ -82,10 +82,10 @@ public class ObjectScriptTests
     }
 
     [Fact]
-    public void ApplyRenameDropsOld()
+    public void ApplyRenameDropsOldAfterCreatingNew()
     {
         var s = ObjectScript.ForApply("CREATE VIEW `v2` AS SELECT 1", "VIEW", "v1", mariaDb: true);
-        Assert.Equal(["DROP VIEW IF EXISTS `v1`", "CREATE OR REPLACE VIEW `v2` AS SELECT 1"], s);
+        Assert.Equal(["CREATE OR REPLACE VIEW `v2` AS SELECT 1", "DROP VIEW IF EXISTS `v1`"], s);
     }
 
     [Fact]

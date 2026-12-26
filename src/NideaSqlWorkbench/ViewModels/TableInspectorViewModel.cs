@@ -32,8 +32,11 @@ public sealed partial class TableInspectorViewModel : WorkbenchDocument
     public ObservableCollection<IndexInfo> Indexes { get; } = [];
     public ObservableCollection<ForeignKeyInfo> ForeignKeys { get; } = [];
     public ObservableCollection<TriggerInfo> Triggers { get; } = [];
-    [ObservableProperty] private string _createStatement = "";
-    [ObservableProperty] private string _error = "";
+    [ObservableProperty]
+    public partial string CreateStatement { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
 
     [RelayCommand]
     private async Task LoadAsync()

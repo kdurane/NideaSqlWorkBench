@@ -79,7 +79,7 @@ public sealed class SshTunnel : IAsyncDisposable
                 (methods, _) = Methods(p, user, secret);
             }
 
-            var info = new ConnectionInfo(p.SshHost.Trim(), p.SshPort, user, methods.ToArray())
+            var info = new ConnectionInfo(p.SshHost.Trim(), p.SshPort, user, [.. methods])
             {
                 Timeout = TimeSpan.FromSeconds(Math.Max(5, p.ConnectTimeoutSeconds)),
             };
@@ -201,7 +201,7 @@ public sealed class SshTunnel : IAsyncDisposable
                 }
             }
         }
-        if (keys.Count > 0) methods.Add(new PrivateKeyAuthenticationMethod(user, keys.ToArray()));
+        if (keys.Count > 0) methods.Add(new PrivateKeyAuthenticationMethod(user, [.. keys]));
         if (secret is not null && needsPassphrase is null)
         {
             methods.Add(new PasswordAuthenticationMethod(user, secret));

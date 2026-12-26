@@ -109,7 +109,7 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
             }
             catch (MySqlException e)
             {
-                throw new TableImportException(Describe(e.Message, batchFirstRow, o.Columns), e);
+                throw new TableImportException(Describe(e.Message, batchFirstRow), e);
             }
             sb.Clear();
         }
@@ -148,7 +148,7 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
     }
 
     /// <summary>The server says "at row N" of the INSERT: turn that into the file's data row.</summary>
-    internal static string Describe(string message, long batchFirstRow, IReadOnlyList<ImportMapping> columns)
+    internal static string Describe(string message, long batchFirstRow)
     {
         var m = AtRow().Match(message);
         if (!m.Success || !long.TryParse(m.Groups[1].Value, out var n)) return $"{message} (in the rows from data row {batchFirstRow:N0})";

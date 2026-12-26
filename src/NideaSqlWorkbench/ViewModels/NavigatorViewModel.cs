@@ -46,15 +46,23 @@ public sealed partial class NavigatorViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasConnection))]
-    private ServerConnection? _selectedConnection;
+    public partial ServerConnection? SelectedConnection { get; set; }
 
-    [ObservableProperty] private ObservableCollection<NavNode> _roots = [];
-    [ObservableProperty] private ObservableCollection<NavNode> _adminRoots = [];
-    [ObservableProperty] private string _filter = "";
-    [ObservableProperty] private NavNode? _selectedNode;
+    [ObservableProperty]
+    public partial ObservableCollection<NavNode> Roots { get; set; } = [];
+
+    [ObservableProperty]
+    public partial ObservableCollection<NavNode> AdminRoots { get; set; } = [];
+
+    [ObservableProperty]
+    public partial string Filter { get; set; } = "";
+
+    [ObservableProperty]
+    public partial NavNode? SelectedNode { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowSchemas), nameof(ShowAdmin))]
-    private int _tabIndex;   // 0 schemas, 1 administration
+    public partial int TabIndex { get; set; }   // 0 schemas, 1 administration
 
     public bool ShowSchemas => TabIndex == 0;
     public bool ShowAdmin => TabIndex == 1;
@@ -65,7 +73,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
 
     /// <summary>The rows open for a connection (saved with its tabs).</summary>
     public List<string> OpenPaths(ServerConnection conn) =>
-        _trees.TryGetValue(conn, out var tree) ? NavNode.OpenPaths(tree).Order().ToList() : [];
+        _trees.TryGetValue(conn, out var tree) ? [.. NavNode.OpenPaths(tree).Order()] : [];
 
     /// <summary>Opens these rows once the connection's schemas are listed (restored with its tabs).</summary>
     public void RestoreOpenPaths(ServerConnection conn, IEnumerable<string> paths)
@@ -96,9 +104,9 @@ public sealed partial class NavigatorViewModel : ObservableObject
 
     private void WatchEditorSchema()
     {
-        if (_watched is not null) _watched.PropertyChanged -= OnEditorChanged;
+        _watched?.PropertyChanged -= OnEditorChanged;
         _watched = _shell.ActiveDocument as SqlEditorViewModel;
-        if (_watched is not null) _watched.PropertyChanged += OnEditorChanged;
+        _watched?.PropertyChanged += OnEditorChanged;
     }
 
     private void OnEditorChanged(object? sender, PropertyChangedEventArgs e)
@@ -124,7 +132,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
         {
             tree = [];
             _trees[value] = tree;
-            _adminTrees[value] = BuildAdmin(value);
+            _adminTrees[value] = BuildAdmin();
             Roots = tree;
             RebuildSchemas(value);
         }
@@ -237,7 +245,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
                     {
                         foreach (var i in await conn.Schemas.GetIndexesAsync(t.Schema, t.Name))
                             n.Children.Add(new NavNode(NavKind.Index, i.Name, t.Schema, t.Name)
-                                { Detail = (i.Unique ? "unique " : "") + string.Join(", ", i.Columns), IsKey = i.IsPrimary });
+                            { Detail = (i.Unique ? "unique " : "") + string.Join(", ", i.Columns), IsKey = i.IsPrimary });
                     },
                 };
                 var fks = new NavNode(NavKind.ForeignKeysFolder, "Foreign Keys", t.Schema, t.Name)
@@ -246,7 +254,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
                     {
                         foreach (var f in await conn.Schemas.GetForeignKeysAsync(t.Schema, t.Name))
                             n.Children.Add(new NavNode(NavKind.ForeignKey, f.Name, t.Schema, t.Name)
-                                { Detail = $"→ {f.RefTable}({string.Join(", ", f.RefColumns)})" });
+                            { Detail = $"→ {f.RefTable}({string.Join(", ", f.RefColumns)})" });
                     },
                 };
                 node.Children.Add(indexes);
@@ -266,7 +274,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
         foreach (var c in info.FindTable(table)?.Columns ?? []) node.Children.Add(ColumnNode(c));
     }
 
-    private static ObservableCollection<NavNode> BuildAdmin(ServerConnection conn)
+    private static ObservableCollection<NavNode> BuildAdmin()
     {
         NavNode Page(string id, string text) => new(NavKind.AdminPage, text) { PageId = id };
         NavNode Section(string text, params NavNode[] pages)
@@ -474,11 +482,15 @@ public sealed partial class NavigatorViewModel : ObservableObject
         }
         var type = node.Kind switch
         {
-            NavKind.View => "VIEW", NavKind.Procedure => "PROCEDURE", NavKind.Function => "FUNCTION",
-            NavKind.Trigger => "TRIGGER", NavKind.Event => "EVENT", _ => null,
+            NavKind.View => "VIEW",
+            NavKind.Procedure => "PROCEDURE",
+            NavKind.Function => "FUNCTION",
+            NavKind.Trigger => "TRIGGER",
+            NavKind.Event => "EVENT",
+            _ => null,
         };
         if (type is null) return;
-        _shell.OpenOrActivate<ObjectEditorViewModel>(e => e.Connection == conn && e.IsFor(node.Schema, type, node.Table!),
+        _shell.OpenOrActivate(e => e.Connection == conn && e.IsFor(node.Schema, type, node.Table!),
             () => new ObjectEditorViewModel(conn, _shell, node.Schema, type, node.Table, null, savedEdited: false));
     }
 
@@ -526,7 +538,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
     /// </summary>
     public string? TargetSchema() =>
         SelectedNode is { Schema.Length: > 0 } n ? n.Schema
-        : (_shell.ActiveDocument as SqlEditorViewModel)?.CurrentSchema is { Length: > 0 } s ? s : null;
+        : _shell.ActiveDocument is SqlEditorViewModel { CurrentSchema: { Length: > 0 } s } ? s : null;
 
     /// <summary>The toolbar's / + menu's new object buttons: SCHEMA, TABLE, VIEW, PROCEDURE, FUNCTION or EVENT.</summary>
     [RelayCommand]

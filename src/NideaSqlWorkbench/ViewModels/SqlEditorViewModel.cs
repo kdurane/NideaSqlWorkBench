@@ -53,7 +53,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             IsDirty = true;
             shell.AutoSaver?.MarkDirty(connection);
         };
-        _isDirty = false;
+        IsDirty = false;
         RowLimit = shell.Settings.RowLimit;
         ContinueOnError = shell.Settings.ContinueOnError;
         _elapsedTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -78,20 +78,44 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         new(50000, "Limit to 50000 rows"),
     ];
 
-    [ObservableProperty] private ResultSetViewModel? _selectedResult;
-    [ObservableProperty] private string? _currentSchema;
-    [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _isConnecting = true;
-    [ObservableProperty] private string _status = "Connecting…";
-    [ObservableProperty] private string _elapsed = "";
-    [ObservableProperty] private int _rowLimit;
-    [ObservableProperty] private bool _continueOnError;
-    [ObservableProperty] private bool _autoCommit = true;
-    [ObservableProperty] private bool _wordWrap;
-    [ObservableProperty] private string? _filePath;
-    [ObservableProperty] private bool _isDirty;
-    [ObservableProperty] private bool _resultsVisible;
+    [ObservableProperty]
+    public partial ResultSetViewModel? SelectedResult { get; set; }
 
+    [ObservableProperty]
+    public partial string? CurrentSchema { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsConnecting { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string Status { get; set; } = "Connecting…";
+
+    [ObservableProperty]
+    public partial string Elapsed { get; set; } = "";
+
+    [ObservableProperty]
+    public partial int RowLimit { get; set; }
+
+    [ObservableProperty]
+    public partial bool ContinueOnError { get; set; }
+
+    [ObservableProperty]
+    public partial bool AutoCommit { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool WordWrap { get; set; }
+
+    [ObservableProperty]
+    public partial string? FilePath { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsDirty { get; set; }
+
+    [ObservableProperty]
+    public partial bool ResultsVisible { get; set; }
 
     public RowLimitOption SelectedRowLimit
     {
@@ -224,7 +248,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     public async Task RunTextAsync(string sql)
     {
         _shell.Activate(this);
-        await RunAsync(SqlScript.Split(sql).Select(s => s with { Start = -1, End = -1 }).ToList());
+        await RunAsync([.. SqlScript.Split(sql).Select(s => s with { Start = -1, End = -1 })]);
     }
 
     [RelayCommand]
@@ -234,7 +258,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         Status = "Stopping…";
     }
 
-    private async Task RunAsync(IReadOnlyList<SqlStatement> statements)
+    private async Task RunAsync(List<SqlStatement> statements)
     {
         if (statements.Count == 0 || IsBusy) return;
         if (await SessionAsync() is not { } session)
@@ -517,7 +541,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         var caret = Math.Clamp(View?.CaretOffset ?? Document.TextLength, 0, Document.TextLength);
         Document.Insert(caret, text);
-        if (View is not null) View.CaretOffset = caret + text.Length;
+        View?.CaretOffset = caret + text.Length;
         _shell.Activate(this);
         View?.FocusEditor();
     }

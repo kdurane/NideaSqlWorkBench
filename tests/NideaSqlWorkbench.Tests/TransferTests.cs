@@ -103,7 +103,7 @@ public class TransferTests
     [Fact]
     public void ImportError_PointsAtTheFileRow()
     {
-        var msg = TableDataImporter.Describe("Incorrect integer value: 'x' for column `a` at row 3", 1001, []);
+        var msg = TableDataImporter.Describe("Incorrect integer value: 'x' for column `a` at row 3", 1001);
         Assert.Equal("Incorrect integer value: 'x' for column `a` at data row 1,003", msg);
     }
 }

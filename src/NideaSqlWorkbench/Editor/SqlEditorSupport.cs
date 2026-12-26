@@ -81,9 +81,9 @@ public sealed class SqlEditorSupport
             new() { Header = header, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture), Command = new Relay(action) };
         var undo = Item("Undo", "Ctrl+Z", () => _editor.Undo());
         var redo = Item("Redo", "Ctrl+Y", () => _editor.Redo());
-        var cut = Item("Cut", "Ctrl+X", () => _editor.Cut());
-        var copy = Item("Copy", "Ctrl+C", () => _editor.Copy());
-        var paste = Item("Paste", "Ctrl+V", () => _editor.Paste());
+        var cut = Item("Cut", "Ctrl+X", _editor.Cut);
+        var copy = Item("Copy", "Ctrl+C", _editor.Copy);
+        var paste = Item("Paste", "Ctrl+V", _editor.Paste);
         var delete = Item("Delete", "Delete", () => { if (_editor.SelectionLength > 0) _editor.SelectedText = ""; });
         menu.Opening += (_, _) =>
         {

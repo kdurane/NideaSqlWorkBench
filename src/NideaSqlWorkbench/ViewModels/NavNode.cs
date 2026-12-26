@@ -41,9 +41,11 @@ public sealed partial class NavNode : ObservableObject, ITreeNode
     public string? PageId { get; init; }
     public bool IsKey { get; init; }
 
-    [ObservableProperty] private bool _isDefault;   // the editor's default schema: shown bold
-    [ObservableProperty] private bool _isVisible = true;
+    [ObservableProperty]
+    public partial bool IsDefault { get; set; }   // the editor's default schema: shown bold
 
+    [ObservableProperty]
+    public partial bool IsVisible { get; set; } = true;
     public ObservableCollection<NavNode> Children { get; } = [];
     public IList TreeChildren => Children;
 

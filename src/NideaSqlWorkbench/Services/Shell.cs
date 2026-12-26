@@ -55,7 +55,7 @@ public sealed partial class Shell : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActiveConnection))]
-    private WorkbenchDocument? _activeDocument;
+    public partial WorkbenchDocument? ActiveDocument { get; set; }
 
     /// <summary>The connection of the active tab (the navigator follows it).</summary>
     public ServerConnection? ActiveConnection => ActiveDocument?.Connection ?? _lastConnection;

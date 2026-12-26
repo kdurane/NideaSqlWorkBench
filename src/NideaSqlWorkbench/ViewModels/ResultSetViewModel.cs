@@ -24,7 +24,7 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
         Number = number;
         Data = new EditableResult(result, currentSchema, keyPending);
         _apply = apply;
-        _view = Enumerable.Range(0, Data.Rows.Count).ToArray();
+        _view = [.. Enumerable.Range(0, Data.Rows.Count)];
         Data.Changed += OnDataChanged;
     }
 
@@ -34,9 +34,14 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     public string Title => $"Result {Number}";
     public string Sql => Result.Sql;
 
-    [ObservableProperty] private string _filterText = "";
-    [ObservableProperty] private bool _hasChanges;
-    [ObservableProperty] private string _status = "";
+    [ObservableProperty]
+    public partial string FilterText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasChanges { get; set; }
+
+    [ObservableProperty]
+    public partial string Status { get; set; } = "";
 
     public string ReadOnlyReason => Data.ReadOnlyReason ?? "";
     public bool IsReadOnly => !Data.CanEdit;
@@ -72,7 +77,7 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
                 ? rows.OrderBy(i => Data.Rows[i].Current[c], cmp)
                 : rows.OrderByDescending(i => Data.Rows[i].Current[c], cmp);
         }
-        _view = rows.Concat(Enumerable.Range(0, Data.Rows.Count).Where(i => Data.Rows[i].Inserted)).ToArray();
+        _view = [.. rows, .. Enumerable.Range(0, Data.Rows.Count).Where(i => Data.Rows[i].Inserted)];
         OnPropertyChanged(nameof(RowCountText));
         Changed?.Invoke();
     }

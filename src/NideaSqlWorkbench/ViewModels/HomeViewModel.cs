@@ -22,7 +22,7 @@ public sealed class ConnectionGroup(string name, IEnumerable<ConnectionTile> til
 {
     public string Name { get; } = name;
     public bool HasName => Name.Length > 0;
-    public List<ConnectionTile> Tiles { get; } = tiles.ToList();
+    public List<ConnectionTile> Tiles { get; } = [.. tiles];
 }
 
 /// <summary>
@@ -44,9 +44,14 @@ public sealed partial class HomeViewModel : ObservableObject
 
     public ObservableCollection<ConnectionGroup> Groups { get; } = [];
 
-    [ObservableProperty] private string _filter = "";
-    [ObservableProperty] private bool _isEmpty;
-    [ObservableProperty] private bool _workbenchFileExists = File.Exists(WorkbenchImporter.DefaultPath);
+    [ObservableProperty]
+    public partial string Filter { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsEmpty { get; set; }
+
+    [ObservableProperty]
+    public partial bool WorkbenchFileExists { get; set; } = File.Exists(WorkbenchImporter.DefaultPath);
 
     partial void OnFilterChanged(string value) => Rebuild();
 
@@ -65,7 +70,8 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <summary>A connection opened from here: the start window hands over to the main window.</summary>
     public event Action<ServerConnection>? Connected;
 
-    [ObservableProperty] private bool _isConnecting;
+    [ObservableProperty]
+    public partial bool IsConnecting { get; set; }
 
     [RelayCommand]
     private async Task Connect(ConnectionTile? tile)

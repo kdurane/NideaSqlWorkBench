@@ -19,15 +19,32 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
     public ObservableCollection<string> Schemas { get; } = [];
     public ObservableCollection<string> Files { get; } = [];
 
-    [ObservableProperty] private bool _fromFolder;
-    [ObservableProperty] private string _path = "";
-    [ObservableProperty] private string _targetSchema = "";
-    [ObservableProperty] private bool _forceTargetSchema;
-    [ObservableProperty] private bool _continueOnError;
-    [ObservableProperty] private bool _isRunning;
-    [ObservableProperty] private double _progress;
-    [ObservableProperty] private string _status = "";
-    [ObservableProperty] private string _log = "";
+    [ObservableProperty]
+    public partial bool FromFolder { get; set; }
+
+    [ObservableProperty]
+    public partial string Path { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string TargetSchema { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool ForceTargetSchema { get; set; }
+
+    [ObservableProperty]
+    public partial bool ContinueOnError { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsRunning { get; set; }
+
+    [ObservableProperty]
+    public partial double Progress { get; set; }
+
+    [ObservableProperty]
+    public partial string Status { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Log { get; set; } = "";
 
     partial void OnPathChanged(string value) => ListFiles();
     partial void OnFromFolderChanged(bool value) => ListFiles();
@@ -88,7 +105,7 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
             var restorer = new DumpRestorer(Conn.Endpoint);
             var options = new RestoreOptions
             {
-                Files = Files.ToList(),
+                Files = [.. Files],
                 TargetSchema = TargetSchema.Length > 0 ? TargetSchema : null,
                 ForceTargetSchema = ForceTargetSchema && TargetSchema.Length > 0,
                 ContinueOnError = ContinueOnError,

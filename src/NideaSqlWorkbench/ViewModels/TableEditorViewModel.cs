@@ -11,18 +11,42 @@ namespace NideaSqlWorkbench.ViewModels;
 public sealed partial class ColumnRow : ObservableObject
 {
     public string? OriginalName { get; init; }
-    [ObservableProperty] private string _name = "";
-    [ObservableProperty] private string _type = "int(11)";
-    [ObservableProperty] private bool _primaryKey;
-    [ObservableProperty] private bool _notNull;
-    [ObservableProperty] private bool _unique;
-    [ObservableProperty] private bool _unsigned;
-    [ObservableProperty] private bool _autoIncrement;
-    [ObservableProperty] private string _default = "";
-    [ObservableProperty] private string _onUpdate = "";
-    [ObservableProperty] private string _comment = "";
-    [ObservableProperty] private string _generated = "";
-    [ObservableProperty] private bool _stored;
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Type { get; set; } = "int(11)";
+
+    [ObservableProperty]
+    public partial bool PrimaryKey { get; set; }
+
+    [ObservableProperty]
+    public partial bool NotNull { get; set; }
+
+    [ObservableProperty]
+    public partial bool Unique { get; set; }
+
+    [ObservableProperty]
+    public partial bool Unsigned { get; set; }
+
+    [ObservableProperty]
+    public partial bool AutoIncrement { get; set; }
+
+    [ObservableProperty]
+    public partial string Default { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string OnUpdate { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Comment { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Generated { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool Stored { get; set; }
+
     // kept from the server's definition, not shown in the grid (a MODIFY must repeat them)
     public string Charset { get; init; } = "";
     public string Collation { get; init; } = "";
@@ -31,10 +55,20 @@ public sealed partial class ColumnRow : ObservableObject
 
     public ColumnDef ToDef() => new()
     {
-        Name = Name.Trim(), OriginalName = OriginalName, Type = WithUnsigned(Type, Unsigned), Nullable = !NotNull && !PrimaryKey,
-        Default = Default.Trim().Length == 0 ? null : Default.Trim(), AutoIncrement = AutoIncrement,
-        OnUpdate = OnUpdate.Trim(), Comment = Comment, GeneratedExpression = Generated.Trim(), GeneratedStored = Stored,
-        Charset = Charset, Collation = Collation, Invisible = Invisible, Check = Check,
+        Name = Name.Trim(),
+        OriginalName = OriginalName,
+        Type = WithUnsigned(Type, Unsigned),
+        Nullable = !NotNull && !PrimaryKey,
+        Default = Default.Trim().Length == 0 ? null : Default.Trim(),
+        AutoIncrement = AutoIncrement,
+        OnUpdate = OnUpdate.Trim(),
+        Comment = Comment,
+        GeneratedExpression = Generated.Trim(),
+        GeneratedStored = Stored,
+        Charset = Charset,
+        Collation = Collation,
+        Invisible = Invisible,
+        Check = Check,
     };
 
     /// <summary>The type with "unsigned" where the server writes it: after the length, before zerofill.</summary>
@@ -73,26 +107,46 @@ public sealed partial class ColumnRow : ObservableObject
 
 public sealed partial class IndexRow : ObservableObject
 {
-    [ObservableProperty] private string _name = "";
-    [ObservableProperty] private IndexKind _kind = IndexKind.Index;
-    [ObservableProperty] private string _columns = "";
-    [ObservableProperty] private string _comment = "";
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    [ObservableProperty]
+    public partial IndexKind Kind { get; set; } = IndexKind.Index;
+
+    [ObservableProperty]
+    public partial string Columns { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Comment { get; set; } = "";
 
     public IndexDef ToDef() => new()
     {
-        Name = Kind == IndexKind.Primary ? "PRIMARY" : Name.Trim(), Kind = Kind,
-        Columns = Columns.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Comment = Comment,
+        Name = Kind == IndexKind.Primary ? "PRIMARY" : Name.Trim(),
+        Kind = Kind,
+        Columns = Columns.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+        Comment = Comment,
     };
 }
 
 public sealed partial class ForeignKeyRow : ObservableObject
 {
-    [ObservableProperty] private string _name = "";
-    [ObservableProperty] private string _columns = "";
-    [ObservableProperty] private string _refTable = "";
-    [ObservableProperty] private string _refColumns = "";
-    [ObservableProperty] private string _onUpdate = "RESTRICT";
-    [ObservableProperty] private string _onDelete = "RESTRICT";
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Columns { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string RefTable { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string RefColumns { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string OnUpdate { get; set; } = "RESTRICT";
+
+    [ObservableProperty]
+    public partial string OnDelete { get; set; } = "RESTRICT";
     public string RefSchema { get; set; } = "";
 
     public ForeignKeyDef ToDef(string schema)
@@ -103,8 +157,13 @@ public sealed partial class ForeignKeyRow : ObservableObject
         if (dot > 0) { refSchema = table[..dot]; table = table[(dot + 1)..]; }
         return new ForeignKeyDef
         {
-            Name = Name.Trim(), Columns = Split(Columns), RefSchema = refSchema, RefTable = table, RefColumns = Split(RefColumns),
-            OnUpdate = OnUpdate, OnDelete = OnDelete,
+            Name = Name.Trim(),
+            Columns = Split(Columns),
+            RefSchema = refSchema,
+            RefTable = table,
+            RefColumns = Split(RefColumns),
+            OnUpdate = OnUpdate,
+            OnDelete = OnDelete,
         };
     }
 
@@ -126,7 +185,7 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         _connection = connection;
         _shell = shell;
         Schema = schema;
-        _tableName = table ?? "new_table";
+        TableName = table ?? "new_table";
         Title = table is null ? "new_table - Table" : $"{table} - Table";
         CanClose = true;
         if (table is null)
@@ -162,17 +221,38 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         "time", "year(4)", "blob", "longblob", "binary(16)", "varbinary(255)", "enum('a','b')", "set('a','b')", "bit(1)", "uuid", "inet6",
     ];
 
-    [ObservableProperty] private string _tableName;
-    [ObservableProperty] private string _engine = "InnoDB";
-    [ObservableProperty] private string _collation = "";
-    [ObservableProperty] private string _comment = "";
-    [ObservableProperty] private string _autoIncrement = "";
-    [ObservableProperty] private ColumnRow? _selectedColumn;
-    [ObservableProperty] private IndexRow? _selectedIndex;
-    [ObservableProperty] private ForeignKeyRow? _selectedForeignKey;
-    [ObservableProperty] private TriggerInfo? _selectedTrigger;
-    [ObservableProperty] private string _error = "";
-    [ObservableProperty] private string _preview = "";
+    [ObservableProperty]
+    public partial string TableName { get; set; }
+
+    [ObservableProperty]
+    public partial string Engine { get; set; } = "InnoDB";
+
+    [ObservableProperty]
+    public partial string Collation { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Comment { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string AutoIncrement { get; set; } = "";
+
+    [ObservableProperty]
+    public partial ColumnRow? SelectedColumn { get; set; }
+
+    [ObservableProperty]
+    public partial IndexRow? SelectedIndex { get; set; }
+
+    [ObservableProperty]
+    public partial ForeignKeyRow? SelectedForeignKey { get; set; }
+
+    [ObservableProperty]
+    public partial TriggerInfo? SelectedTrigger { get; set; }
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Preview { get; set; } = "";
 
     private async Task LoadListsAsync()
     {
@@ -223,8 +303,13 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         foreach (var f in def.ForeignKeys)
             ForeignKeys.Add(new ForeignKeyRow
             {
-                Name = f.Name, Columns = string.Join(", ", f.Columns), RefSchema = f.RefSchema, RefTable = f.RefTable,
-                RefColumns = string.Join(", ", f.RefColumns), OnUpdate = f.OnUpdate, OnDelete = f.OnDelete,
+                Name = f.Name,
+                Columns = string.Join(", ", f.Columns),
+                RefSchema = f.RefSchema,
+                RefTable = f.RefTable,
+                RefColumns = string.Join(", ", f.RefColumns),
+                OnUpdate = f.OnUpdate,
+                OnDelete = f.OnDelete,
             });
         OnPropertyChanged(nameof(IsNew));
     }
@@ -298,7 +383,7 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     {
         var cols = Columns.Where(c => c.Name.Trim().Length > 0).ToList();
         // the index grid still names a renamed column by its old name: it means the same column
-        var renames = DdlGenerator.Renames(new TableDef { Columns = cols.Select(c => c.ToDef()).ToList() });
+        var renames = DdlGenerator.Renames(new TableDef { Columns = [.. cols.Select(c => c.ToDef())] });
         var indexes = Indexes.Select(i => i.ToDef().WithRenames(renames)).Where(i => i.Kind != IndexKind.Primary).ToList();
         var pk = cols.Where(c => c.PrimaryKey).Select(c => c.Name.Trim()).ToList();
         if (pk.Count > 0) indexes.Insert(0, new IndexDef { Name = "PRIMARY", Kind = IndexKind.Primary, Columns = pk });
@@ -313,11 +398,15 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
                                cols.FirstOrDefault(c => c.Name.Trim().Equals(i.Columns[0], StringComparison.OrdinalIgnoreCase)) is { Unique: false });
         return new TableDef
         {
-            Schema = Schema, Name = TableName.Trim(), Engine = Engine, Collation = Collation ?? "", Comment = Comment,
+            Schema = Schema,
+            Name = TableName.Trim(),
+            Engine = Engine,
+            Collation = Collation ?? "",
+            Comment = Comment,
             AutoIncrement = long.TryParse(AutoIncrement, out var ai) ? ai : null,
-            Columns = cols.Select(c => c.ToDef()).ToList(),
+            Columns = [.. cols.Select(c => c.ToDef())],
             Indexes = indexes,
-            ForeignKeys = ForeignKeys.Select(f => f.ToDef(Schema)).Where(f => f.Name.Length > 0 && f.Columns.Count > 0).ToList(),
+            ForeignKeys = [.. ForeignKeys.Select(f => f.ToDef(Schema)).Where(f => f.Name.Length > 0 && f.Columns.Count > 0)],
         };
     }
 

@@ -29,8 +29,7 @@ public static class SqlNames
         return sb.ToString();
     }
 
-    private static readonly HashSet<string> ObjectWords = new(StringComparer.OrdinalIgnoreCase)
-        { "VIEW", "PROCEDURE", "FUNCTION", "TRIGGER", "EVENT", "TABLE" };
+    private static readonly HashSet<string> ObjectWords = [with(StringComparer.OrdinalIgnoreCase), "VIEW", "PROCEDURE", "FUNCTION", "TRIGGER", "EVENT", "TABLE"];
 
     /// <summary>
     /// Removes the "DEFINER=user@host" clause from a CREATE statement's header, so it loads on a server without that

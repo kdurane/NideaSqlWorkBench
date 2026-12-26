@@ -9,13 +9,13 @@ public static class AdminPages
     {
         return pageId switch
         {
-            "status" => shell.OpenOrActivate<ServerStatusViewModel>(d => d.Connection == conn, () => new ServerStatusViewModel(conn, shell)),
-            "performance" => shell.OpenOrActivate<ServerStatusViewModel>(d => d.Connection == conn, () => new ServerStatusViewModel(conn, shell)),
-            "connections" => shell.OpenOrActivate<ClientConnectionsViewModel>(d => d.Connection == conn, () => new ClientConnectionsViewModel(conn, shell)),
-            "variables" => shell.OpenOrActivate<VariablesViewModel>(d => d.Connection == conn, () => new VariablesViewModel(conn, shell)),
-            "users" => shell.OpenOrActivate<UsersViewModel>(d => d.Connection == conn, () => new UsersViewModel(conn, shell)),
-            "export" => shell.OpenOrActivate<DataExportViewModel>(d => d.Connection == conn, () => new DataExportViewModel(conn, shell)),
-            "import" => shell.OpenOrActivate<DataImportViewModel>(d => d.Connection == conn, () => new DataImportViewModel(conn, shell)),
+            "status" => shell.OpenOrActivate(d => d.Connection == conn, () => new ServerStatusViewModel(conn, shell)),
+            "performance" => shell.OpenOrActivate(d => d.Connection == conn, () => new ServerStatusViewModel(conn, shell)),
+            "connections" => shell.OpenOrActivate(d => d.Connection == conn, () => new ClientConnectionsViewModel(conn, shell)),
+            "variables" => shell.OpenOrActivate(d => d.Connection == conn, () => new VariablesViewModel(conn, shell)),
+            "users" => shell.OpenOrActivate(d => d.Connection == conn, () => new UsersViewModel(conn, shell)),
+            "export" => shell.OpenOrActivate(d => d.Connection == conn, () => new DataExportViewModel(conn, shell)),
+            "import" => shell.OpenOrActivate(d => d.Connection == conn, () => new DataImportViewModel(conn, shell)),
             "tableimport" => OpenTableImport(shell, conn, null, null),
             _ => null,
         };

@@ -5,20 +5,12 @@ using NideaSqlWorkbench.Core.Sql;
 namespace NideaSqlWorkbench.Core.Db;
 
 /// <summary>One row of an editable result: its values as read, as edited now, and what happened to it.</summary>
-public sealed class EditRow
+public sealed class EditRow(object?[] original, bool inserted)
 {
-    public EditRow(object?[] original, bool inserted)
-    {
-        Original = inserted ? null : original;
-        Current = (object?[])original.Clone();
-        Modified = new bool[original.Length];
-        Inserted = inserted;
-    }
-
-    public object?[]? Original { get; internal set; }
-    public object?[] Current { get; }
-    public bool[] Modified { get; internal set; }
-    public bool Inserted { get; internal set; }
+    public object?[]? Original { get; internal set; } = inserted ? null : original;
+    public object?[] Current { get; } = (object?[])original.Clone();
+    public bool[] Modified { get; internal set; } = new bool[original.Length];
+    public bool Inserted { get; internal set; } = inserted;
     public bool Deleted { get; internal set; }
     public bool IsModified => !Inserted && !Deleted && Modified.Any(m => m);
     public bool IsChanged => Inserted || Deleted || IsModified;
@@ -41,10 +33,8 @@ public sealed class EditableResult
     {
         Result = result;
         Columns = result.Columns;
-        Rows = result.Rows.Select(r => new EditRow(r, false)).ToList();
-        _first = Enumerable.Range(0, Columns.Count)
-            .Select(c => Enumerable.Range(0, c + 1).First(o => string.Equals(ColumnName(o), ColumnName(c), StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
+        Rows = [.. result.Rows.Select(r => new EditRow(r, false))];
+        _first = [.. Enumerable.Range(0, Columns.Count).Select(c => Enumerable.Range(0, c + 1).First(o => string.Equals(ColumnName(o), ColumnName(c), StringComparison.OrdinalIgnoreCase)))];
         Table = result.SingleTable;
         if (Table is not null)
             Schema = Columns[0].BaseSchema.Length > 0 ? Columns[0].BaseSchema : currentSchema ?? "";
@@ -101,7 +91,7 @@ public sealed class EditableResult
         }
         else
         {
-            KeyColumns = Enumerable.Range(0, Columns.Count).Where(i => Columns[i].IsKey && _first[i] == i).ToArray();
+            KeyColumns = [.. Enumerable.Range(0, Columns.Count).Where(i => Columns[i].IsKey && _first[i] == i)];
             if (KeyColumns.Length == 0)
                 ReadOnlyReason = $"Read only: no primary key of {Table} in the result.";
         }
@@ -264,7 +254,7 @@ public sealed class EditableResult
     }
 
     /// <summary>The statements' SQL (see <see cref="GenerateChanges"/>).</summary>
-    public List<string> GenerateStatements() => GenerateChanges().Select(c => c.Sql).ToList();
+    public List<string> GenerateStatements() => [.. GenerateChanges().Select(c => c.Sql)];
 
     private string ColumnName(int c) => Columns[c].BaseColumn.Length > 0 ? Columns[c].BaseColumn : Columns[c].Name;
 

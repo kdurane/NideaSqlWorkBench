@@ -77,8 +77,8 @@ public sealed class DataGridView : Grid
 
     public DataGridView()
     {
-        ColumnDefinitions = new ColumnDefinitions("*,Auto");
-        RowDefinitions = new RowDefinitions("*,Auto");
+        ColumnDefinitions = [with("*,Auto")];
+        RowDefinitions = [with("*,Auto")];
         _canvas = new GridCanvas(this);
         Children.Add(_canvas);
         Children.Add(_editor);
@@ -238,7 +238,7 @@ public sealed class DataGridView : Grid
         {
             var old = src.GetValue(CurrentRow, CurrentColumn);
             var text = _editor.Text ?? "";
-            var unchanged = old is null ? false : src.FormatValue(old) == text;
+            var unchanged = old is not null && src.FormatValue(old) == text;
             if (!unchanged || (old is null && text.Length > 0))
                 src.TrySetValue(CurrentRow, CurrentColumn, text);
         }
@@ -365,7 +365,7 @@ public sealed class DataGridView : Grid
         private Typeface _typeface;
         private Typeface _italic;
         private double _fontSize;
-        private readonly Dictionary<(string, bool, bool), FormattedText> _textCache = new();
+        private readonly Dictionary<(string, bool, bool), FormattedText> _textCache = [];
         private int _sortColumn = -1;
         private int _sortDirection;
         private int _anchorRow = -1, _anchorCol = -1;

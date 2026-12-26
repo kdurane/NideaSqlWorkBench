@@ -12,8 +12,7 @@
                     <PathIcon Data="{StaticResource Icon.Refresh}" />
                 </Button>
                 <TextBlock VerticalAlignment="Center" Text="Refresh every" />
-                <ComboBox Classes="compact" ItemsSource="{x:Static vm:ClientConnectionsViewModel.RefreshOptions}" SelectedItem="{Binding RefreshSeconds}" />
-                <TextBlock VerticalAlignment="Center" Text="s" />
+                <ComboBox Classes="compact" ItemsSource="{x:Static vm:ClientConnectionsViewModel.RefreshOptions}" SelectedItem="{Binding SelectedRefresh}" />
                 <Separator />
                 <CheckBox Content="Hide sleeping" IsChecked="{Binding HideSleeping}" />
                 <CheckBox Content="Hide system threads" IsChecked="{Binding HideSystem}" />

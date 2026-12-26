@@ -19,20 +19,49 @@ public sealed partial class ClientConnectionsViewModel : AdminPageViewModel
         _timer.Start();
     }
 
-    public static int[] RefreshOptions { get; } = [0, 1, 2, 5, 10, 30];
+    public static IReadOnlyList<RefreshOption> RefreshOptions { get; } =
+    [
+        new(0, "Off"),
+        new(15, "15 seconds"),
+        new(30, "30 seconds"),
+        new(60, "1 minute"),
+        new(2 * 60, "2 minutes"),
+        new(5 * 60, "5 minutes"),
+        new(10 * 60, "10 minutes"),
+        new(15 * 60, "15 minutes"),
+        new(30 * 60, "30 minutes"),
+    ];
 
-    [ObservableProperty] private ResultSetViewModel? _grid;
-    [ObservableProperty] private bool _hideSleeping;
-    [ObservableProperty] private bool _hideSystem = true;
-    [ObservableProperty] private int _refreshSeconds = 2;
-    [ObservableProperty] private string _summary = "";
-    [ObservableProperty] private string _error = "";
+    public RefreshOption SelectedRefresh
+    {
+        get => RefreshOptions.FirstOrDefault(o => o.Seconds == RefreshSeconds) ?? RefreshOptions[1];
+        set => RefreshSeconds = value?.Seconds ?? RefreshSeconds;
+    }
+
+    [ObservableProperty]
+    public partial ResultSetViewModel? Grid { get; set; }
+
+    [ObservableProperty]
+    public partial bool HideSleeping { get; set; }
+
+    [ObservableProperty]
+    public partial bool HideSystem { get; set; } = true;
+
+    [ObservableProperty]
+    public partial int RefreshSeconds { get; set; } = 15;
+
+    [ObservableProperty]
+    public partial string Summary { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
 
     /// <summary>The selected row's connection id (the view sets it from the grid).</summary>
     public long? SelectedId { get; set; }
 
     partial void OnRefreshSecondsChanged(int value)
     {
+        OnPropertyChanged(nameof(SelectedRefresh));
         _timer.Stop();
         if (value > 0)
         {
@@ -96,4 +125,9 @@ public sealed partial class ClientConnectionsViewModel : AdminPageViewModel
     }
 
     public override void Closed() => _timer.Stop();
+}
+
+public sealed record RefreshOption(int Seconds, string Label)
+{
+    public override string ToString() => Label;
 }

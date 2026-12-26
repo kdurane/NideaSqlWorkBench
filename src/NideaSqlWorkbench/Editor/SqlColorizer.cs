@@ -121,7 +121,7 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
 public sealed class ErrorMarkerRenderer(TextView view, TextDocument document) : IBackgroundRenderer
 {
     // tied to the document, so the markers move with edits
-    private readonly TextSegmentCollection<ErrorMarker> _markers = new(document);
+    private readonly TextSegmentCollection<ErrorMarker> _markers = [with(document)];
 
     public KnownLayer Layer => KnownLayer.Selection;
     public IBrush Brush { get; set; } = Brushes.Red;

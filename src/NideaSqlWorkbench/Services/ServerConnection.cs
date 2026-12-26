@@ -60,10 +60,10 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
         try
         {
             var vars = await Meta.QueryAsync("SELECT VARIABLE_NAME FROM information_schema.SESSION_VARIABLES ORDER BY 1");
-            Completion.SystemVariables = vars.Select(r => ((string)r[0]!).ToLowerInvariant()).ToList();
+            Completion.SystemVariables = [.. vars.Select(r => ((string)r[0]!).ToLowerInvariant())];
             Completion.Engines = await Schemas.GetEnginesAsync();
             Completion.Charsets = await Schemas.GetCharsetsAsync();
-            Completion.Collations = (await Schemas.GetCollationsAsync()).Select(c => c.Collation).ToList();
+            Completion.Collations = [.. (await Schemas.GetCollationsAsync()).Select(c => c.Collation)];
         }
         catch (Exception) { /* completion just has fewer lists */ }
     }

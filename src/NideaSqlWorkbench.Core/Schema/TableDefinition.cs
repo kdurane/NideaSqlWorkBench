@@ -113,11 +113,11 @@ public sealed record IndexDef
     /// <summary>The index with its columns renamed (a CHANGE COLUMN renames them in the server's indexes too).</summary>
     public IndexDef WithRenames(IReadOnlyDictionary<string, string> renames) => renames.Count == 0 ? this : this with
     {
-        Columns = Columns.Select(c =>
+        Columns = [.. Columns.Select(c =>
         {
             var (name, rest) = SplitColumn(c);
             return renames.TryGetValue(name, out var to) ? to + rest : c.Trim();
-        }).ToList(),
+        })],
     };
 }
 
@@ -155,44 +155,49 @@ public sealed record TableDef
     /// <param name="checks">Column-level CHECK expressions by column name.</param>
     public static TableDef From(TableInfo t, IEnumerable<IndexInfo> indexes, IEnumerable<ForeignKeyInfo> fks,
         IReadOnlyDictionary<string, string>? checks = null) => new()
-    {
-        Schema = t.Schema,
-        Name = t.Name,
-        Engine = t.Engine,
-        Collation = t.Collation,
-        Comment = t.Comment,
-        RowFormat = "",
-        Columns = t.Columns.Select(c => new ColumnDef
         {
-            Name = c.Name,
-            OriginalName = c.Name,
-            Type = c.ColumnType,
-            Nullable = c.Nullable,
-            Default = c.Default,
-            AutoIncrement = c.IsAutoIncrement,
-            OnUpdate = OnUpdateOf(c.Extra),
-            Comment = c.Comment,
-            // only a collation that differs from the table's: the rest follow the table
-            Charset = c.Collation is { Length: > 0 } && !c.Collation.Equals(t.Collation, StringComparison.OrdinalIgnoreCase) ? c.CharacterSet ?? "" : "",
-            Collation = c.Collation is { Length: > 0 } && !c.Collation.Equals(t.Collation, StringComparison.OrdinalIgnoreCase) ? c.Collation : "",
-            Invisible = c.Extra.Contains("INVISIBLE", StringComparison.OrdinalIgnoreCase),
-            Check = checks?.GetValueOrDefault(c.Name) ?? "",
-            GeneratedExpression = c.GenerationExpression ?? "",
-            GeneratedStored = c.Extra.Contains("STORED", StringComparison.OrdinalIgnoreCase) || c.Extra.Contains("PERSISTENT", StringComparison.OrdinalIgnoreCase),
-        }).ToList(),
-        Indexes = indexes.Select(i => new IndexDef
-        {
-            Name = i.Name,
-            Kind = i.IsPrimary ? IndexKind.Primary : i.Type == "FULLTEXT" ? IndexKind.Fulltext : i.Type == "SPATIAL" ? IndexKind.Spatial : i.Unique ? IndexKind.Unique : IndexKind.Index,
-            Columns = i.Columns,
-            Comment = i.Comment,
-        }).ToList(),
-        ForeignKeys = fks.Select(f => new ForeignKeyDef
-        {
-            Name = f.Name, Columns = f.Columns, RefSchema = f.RefSchema, RefTable = f.RefTable, RefColumns = f.RefColumns,
-            OnUpdate = f.OnUpdate, OnDelete = f.OnDelete,
-        }).ToList(),
-    };
+            Schema = t.Schema,
+            Name = t.Name,
+            Engine = t.Engine,
+            Collation = t.Collation,
+            Comment = t.Comment,
+            RowFormat = "",
+            Columns = [.. t.Columns.Select(c => new ColumnDef
+            {
+                Name = c.Name,
+                OriginalName = c.Name,
+                Type = c.ColumnType,
+                Nullable = c.Nullable,
+                Default = c.Default,
+                AutoIncrement = c.IsAutoIncrement,
+                OnUpdate = OnUpdateOf(c.Extra),
+                Comment = c.Comment,
+                // only a collation that differs from the table's: the rest follow the table
+                Charset = c.Collation is { Length: > 0 } && !c.Collation.Equals(t.Collation, StringComparison.OrdinalIgnoreCase) ? c.CharacterSet ?? "" : "",
+                Collation = c.Collation is { Length: > 0 } && !c.Collation.Equals(t.Collation, StringComparison.OrdinalIgnoreCase) ? c.Collation : "",
+                Invisible = c.Extra.Contains("INVISIBLE", StringComparison.OrdinalIgnoreCase),
+                Check = checks?.GetValueOrDefault(c.Name) ?? "",
+                GeneratedExpression = c.GenerationExpression ?? "",
+                GeneratedStored = c.Extra.Contains("STORED", StringComparison.OrdinalIgnoreCase) || c.Extra.Contains("PERSISTENT", StringComparison.OrdinalIgnoreCase),
+            })],
+            Indexes = [.. indexes.Select(i => new IndexDef
+            {
+                Name = i.Name,
+                Kind = i.IsPrimary ? IndexKind.Primary : i.Type == "FULLTEXT" ? IndexKind.Fulltext : i.Type == "SPATIAL" ? IndexKind.Spatial : i.Unique ? IndexKind.Unique : IndexKind.Index,
+                Columns = i.Columns,
+                Comment = i.Comment,
+            })],
+            ForeignKeys = [.. fks.Select(f => new ForeignKeyDef
+            {
+                Name = f.Name,
+                Columns = f.Columns,
+                RefSchema = f.RefSchema,
+                RefTable = f.RefTable,
+                RefColumns = f.RefColumns,
+                OnUpdate = f.OnUpdate,
+                OnDelete = f.OnDelete,
+            })],
+        };
 
     private static string OnUpdateOf(string extra)
     {

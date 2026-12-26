@@ -12,7 +12,8 @@ public sealed partial class StatSeries(string title, string unit) : ObservableOb
     public string Title { get; } = title;
     public string Unit { get; } = unit;
     public ObservableCollection<double> Values { get; } = [];
-    [ObservableProperty] private string _current = "";
+    [ObservableProperty]
+    public partial string Current { get; set; } = "";
 
     public void Add(double v, string text)
     {
@@ -58,9 +59,14 @@ public sealed partial class ServerStatusViewModel : AdminPageViewModel
 
     public IReadOnlyList<StatSeries> Charts => [Connections, TrafficIn, TrafficOut, Queries, Selects, Writes, BufferUsage, InnoReads, InnoWrites, KeyEfficiency];
 
-    [ObservableProperty] private string _uptime = "";
-    [ObservableProperty] private string _error = "";
-    [ObservableProperty] private bool _isRunning = true;
+    [ObservableProperty]
+    public partial string Uptime { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsRunning { get; set; } = true;
 
     private async Task LoadInfoAsync()
     {

@@ -12,15 +12,19 @@ public sealed partial class ExportObject : ObservableObject
     public required string Name { get; init; }
     public bool IsView { get; init; }
     public string Kind => IsView ? "view" : "table";
-    [ObservableProperty] private bool _isChecked = true;
+    [ObservableProperty]
+    public partial bool IsChecked { get; set; } = true;
+
     /// <summary>Dump this table's rows (off: structure only, e.g. for big log tables).</summary>
-    [ObservableProperty] private bool _includeData = true;
+    [ObservableProperty]
+    public partial bool IncludeData { get; set; } = true;
 }
 
 public sealed partial class ExportSchema : ObservableObject
 {
     public required string Name { get; init; }
-    [ObservableProperty] private bool _isChecked;
+    [ObservableProperty]
+    public partial bool IsChecked { get; set; }
     public ObservableCollection<ExportObject> Objects { get; } = [];
     public bool Loaded { get; set; }
 
@@ -45,25 +49,62 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
 
     public ObservableCollection<ExportSchema> Schemas { get; } = [];
 
-    [ObservableProperty] private ExportSchema? _selectedSchema;
-    [ObservableProperty] private bool _includeStructure = true;
-    [ObservableProperty] private bool _includeData = true;
-    [ObservableProperty] private bool _includeViews = true;
-    [ObservableProperty] private bool _stripDefiners;
-    [ObservableProperty] private bool _addLocks = true;
-    [ObservableProperty] private bool _separateFiles;
-    [ObservableProperty] private string _outputPath;
-    [ObservableProperty] private bool _includeRoutines = true;
-    [ObservableProperty] private bool _includeEvents = true;
-    [ObservableProperty] private bool _includeTriggers = true;
-    [ObservableProperty] private bool _includeCreateSchema = true;
-    [ObservableProperty] private bool _addDrop = true;
-    [ObservableProperty] private bool _singleTransaction = true;
-    [ObservableProperty] private bool _compress;
-    [ObservableProperty] private bool _isRunning;
-    [ObservableProperty] private double _progress;
-    [ObservableProperty] private string _status = "";
-    [ObservableProperty] private string _log = "";
+    [ObservableProperty]
+    public partial ExportSchema? SelectedSchema { get; set; }
+
+    [ObservableProperty]
+    public partial bool IncludeStructure { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IncludeData { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IncludeViews { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool StripDefiners { get; set; }
+
+    [ObservableProperty]
+    public partial bool AddLocks { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool SeparateFiles { get; set; }
+
+    [ObservableProperty]
+    public partial string OutputPath { get; set; }
+
+    [ObservableProperty]
+    public partial bool IncludeRoutines { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IncludeEvents { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IncludeTriggers { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IncludeCreateSchema { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool AddDrop { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool SingleTransaction { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool Compress { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsRunning { get; set; }
+
+    [ObservableProperty]
+    public partial double Progress { get; set; }
+
+    [ObservableProperty]
+    public partial string Status { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Log { get; set; } = "";
 
     partial void OnSelectedSchemaChanged(ExportSchema? value)
     {
@@ -134,7 +175,7 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
                 var picked = s.Objects.Where(o => o.IsChecked).ToList();
                 // a schema with no tables still has its CREATE, routines and events
                 if (picked.Count == 0 && !(s.IsChecked && s.Objects.Count == 0)) continue;
-                objects[s.Name] = picked.Count == s.Objects.Count ? [] : picked.Select(o => o.Name).ToList();
+                objects[s.Name] = picked.Count == s.Objects.Count ? [] : [.. picked.Select(o => o.Name)];
                 foreach (var o in picked.Where(o => !o.IsView && !o.IncludeData)) skipData.Add(DumpOptions.Key(s.Name, o.Name));
             }
             else if (s.IsChecked) objects[s.Name] = [];

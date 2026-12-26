@@ -43,7 +43,7 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
         if (ddl is null && name is not null) _ = LoadAsync();
         else
         {
-            _isDirty = savedEdited;
+            IsDirty = savedEdited;
             if (name is not null) _ = LoadServerVersionAsync();
         }
     }
@@ -59,21 +59,38 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
 
     public string Kind => ObjectType switch
     {
-        "VIEW" => "View", "PROCEDURE" => "Routine", "FUNCTION" => "Routine", "TRIGGER" => "Trigger", _ => "Event",
+        "VIEW" => "View",
+        "PROCEDURE" => "Routine",
+        "FUNCTION" => "Routine",
+        "TRIGGER" => "Trigger",
+        _ => "Event",
     };
 
     public string IconKey => ObjectType switch
     {
-        "VIEW" => "Icon.View", "TRIGGER" => "Icon.Trigger", "EVENT" => "Icon.Event", "FUNCTION" => "Icon.Function", _ => "Icon.Procedure",
+        "VIEW" => "Icon.View",
+        "TRIGGER" => "Icon.Trigger",
+        "EVENT" => "Icon.Event",
+        "FUNCTION" => "Icon.Function",
+        _ => "Icon.Procedure",
     };
 
     public string IconBrushKey => ObjectType == "VIEW" ? "IconViewBrush" : "IconRoutineBrush";
 
-    [ObservableProperty] private string _parsedName = "";
-    [ObservableProperty] private bool _isDirty;
-    [ObservableProperty] private string _error = "";
-    [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _wordWrap;
+    [ObservableProperty]
+    public partial string ParsedName { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsDirty { get; set; }
+
+    [ObservableProperty]
+    public partial string Error { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; set; }
+
+    [ObservableProperty]
+    public partial bool WordWrap { get; set; }
 
     public string NameNote => $"The name of the {ObjectType.ToLowerInvariant()} is read from the DDL statement as you type.";
 
