@@ -146,6 +146,7 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
             await using var session = _connection.NewDetachedSession();
             await session.OpenAsync();
             await session.UseSchemaAsync(Schema);
+            await KeepSqlModeAsync(session);
             foreach (var st in statements) await session.ExecuteAsync(st);
             OriginalName = ObjectScript.ParseName(Document.Text, ObjectType) ?? OriginalName;
             entry.Status = OutputStatus.Ok;
@@ -163,6 +164,23 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
             Error = e.Message;
         }
         finally { IsBusy = false; }
+    }
+
+    /// <summary>
+    /// A routine, trigger or event keeps the sql_mode it was created with (and it changes what it does: || as concat,
+    /// strictness): an edited one is created again under that mode, not this connection's. Events keep their time zone.
+    /// </summary>
+    private async Task KeepSqlModeAsync(Core.Db.DbSession session)
+    {
+        if (OriginalName is null || ObjectType == "VIEW") return;
+        try
+        {
+            var rows = await session.QueryAsync($"SHOW CREATE {ObjectType} {SqlQuote.Qualified(Schema, OriginalName)}");
+            if (rows.Count == 0 || rows[0][1] is not string mode) return;
+            await session.ExecuteAsync($"SET SESSION sql_mode = {SqlQuote.String(mode)}");
+            if (ObjectType == "EVENT" && rows[0][2] is string tz) await session.ExecuteAsync($"SET SESSION time_zone = {SqlQuote.String(tz)}");
+        }
+        catch (MySqlConnector.MySqlException) { /* gone from the server: created with the connection's mode */ }
     }
 
     [RelayCommand]

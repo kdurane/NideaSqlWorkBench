@@ -39,9 +39,17 @@ public sealed class ConnectionProfile
     [JsonIgnore]
     public string Summary => UseSsh ? $"{User}@{Host}:{Port} via SSH {SshHost}" : $"{User}@{Host}:{Port}";
 
-    /// <summary>The keyring key for this connection's password.</summary>
+    /// <summary>
+    /// The keyring key for this connection's password: the server and user, so connections to the same account share
+    /// it. Through SSH the host is as the SSH server sees it (usually 127.0.0.1:3306 for every server), so the SSH
+    /// server is part of the key, or two tunnelled servers would overwrite each other's password.
+    /// </summary>
     [JsonIgnore]
-    public string SecretKey => $"{Host}:{Port}/{User}";
+    public string SecretKey => UseSsh ? $"{SshUser}@{SshHost}:{SshPort}|{Host}:{Port}/{User}" : LegacySecretKey;
+
+    /// <summary>The key used before SSH servers were part of it (read once, then saved under <see cref="SecretKey"/>).</summary>
+    [JsonIgnore]
+    public string LegacySecretKey => $"{Host}:{Port}/{User}";
 
     public ConnectionProfile Clone() => (ConnectionProfile)MemberwiseClone();
 }

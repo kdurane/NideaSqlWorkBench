@@ -114,6 +114,7 @@ public sealed partial class HomeViewModel : ObservableObject
         if (!await _shell.Dialogs.ConfirmAsync("Delete connection", $"Delete the connection \"{tile.Name}\"? Its saved password is removed too.", "Delete"))
             return;
         await _shell.Connections.ForgetPasswordAsync(tile.Profile);
+        await _shell.Connections.ForgetSshSecretAsync(tile.Profile);   // keyed by this connection alone
         _shell.Connections.Store.Remove(tile.Profile);
     }
 

@@ -290,8 +290,27 @@ public sealed class DbSession : IAsyncDisposable
     /// <summary>A cell as the grid shows it; values the driver can't map (odd dates...) as their text.</summary>
     internal static object? ReadValue(MySqlDataReader reader, int c)
     {
-        try { return reader.IsDBNull(c) ? null : reader.GetValue(c); }
+        try
+        {
+            if (reader.IsDBNull(c)) return null;
+            return reader.GetFieldType(c) == typeof(decimal) ? ReadDecimal(reader, c) : reader.GetValue(c);
+        }
         catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { return reader.GetString(c); }
+    }
+
+    /// <summary>
+    /// A DECIMAL exactly: .NET's decimal holds 28-29 digits, DECIMAL up to 65, and the driver rounds what doesn't
+    /// fit. Those come back as their text (a string literal stores it exactly).
+    /// </summary>
+    public static object ReadDecimal(MySqlDataReader reader, int c)
+    {
+        var exact = reader.GetMySqlDecimal(c).ToString();
+        try
+        {
+            var d = reader.GetDecimal(c);
+            return d.ToString(System.Globalization.CultureInfo.InvariantCulture) == exact ? d : exact;
+        }
+        catch (OverflowException) { return exact; }
     }
 
     private static List<ResultColumn> ReadColumns(MySqlDataReader reader)

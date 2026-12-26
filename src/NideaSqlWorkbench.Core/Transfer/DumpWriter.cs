@@ -211,7 +211,8 @@ public sealed class DumpWriter(DbEndpoint endpoint)
     private static async Task<long> WriteTableDataAsync(MySqlConnection conn, DumpFile f, string schema, string table, DumpOptions o,
         Action<long> report, long rowsBefore, CancellationToken ct)
     {
-        // generated columns can't be inserted: name the others
+        // generated columns can't be inserted: name the others. INVISIBLE ones aren't in SELECT * or a bare
+        // INSERT … VALUES, so with any of those the columns are named too (or their data would be lost).
         var cols = await Rows(conn,
             "SELECT COLUMN_NAME, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t ORDER BY ORDINAL_POSITION",
             ct, ("@s", schema), ("@t", table));
@@ -221,7 +222,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                                             (c[1] as string ?? "").Contains("STORED", StringComparison.OrdinalIgnoreCase)))
             .Select(c => (string)c[0]!).ToList();
         if (insertable.Count == 0) return rowsBefore;
-        var allColumns = insertable.Count == cols.Count;
+        var allColumns = insertable.Count == cols.Count && !cols.Any(c => (c[1] as string ?? "").Contains("INVISIBLE", StringComparison.OrdinalIgnoreCase));
         var columnList = allColumns ? "" : $" ({string.Join(", ", insertable.Select(SqlQuote.Identifier))})";
         var select = allColumns ? "*" : string.Join(", ", insertable.Select(SqlQuote.Identifier));
 
@@ -243,6 +244,11 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             for (var i = 0; i < r.FieldCount; i++)
             {
                 if (i > 0) sb.Append(',');
+                if (!r.IsDBNull(i) && r.GetFieldType(i) == typeof(decimal))
+                {
+                    sb.Append(r.GetMySqlDecimal(i).ToString());   // exact: decimal rounds past 28 digits
+                    continue;
+                }
                 object? v;
                 try { v = r.IsDBNull(i) ? null : r.GetValue(i); }
                 catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { v = r.GetString(i); }
@@ -282,8 +288,27 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             var name = (string)t[0]!;
             var create = await Rows(conn, $"SHOW CREATE TRIGGER {SqlQuote.Qualified(schema, name)}", ct);
             if (create.Count == 0) continue;
-            await f.WriteAsync($"DELIMITER ;;\n/*!50003 {Definer(create[0][2] as string ?? "", o)} */;;\nDELIMITER ;\n\n");
+            await f.WriteAsync(WithSqlMode(create[0][1] as string, null, $"DELIMITER ;;\n/*!50003 {Definer(create[0][2] as string ?? "", o)} */;;\nDELIMITER ;\n"));
         }
+    }
+
+    /// <summary>
+    /// Routines, triggers and events keep the sql_mode (events also the time zone) they were created with, and it
+    /// changes what they do (PIPES_AS_CONCAT turns || into concatenation, strict modes make bad values errors):
+    /// set it around the CREATE as mysqldump does, or the restore would recreate them with the dump's own mode.
+    /// </summary>
+    private static string WithSqlMode(string? sqlMode, string? timeZone, string create)
+    {
+        if (sqlMode is null) return create + "\n";
+        var sb = new StringBuilder();
+        sb.Append("/*!50003 SET @saved_sql_mode = @@sql_mode */ ;\n");
+        sb.Append($"/*!50003 SET sql_mode = {SqlQuote.String(sqlMode)} */ ;\n");
+        if (timeZone is not null)
+            sb.Append("/*!50106 SET @save_time_zone = @@TIME_ZONE */ ;\n").Append($"/*!50106 SET TIME_ZONE = {SqlQuote.String(timeZone)} */ ;\n");
+        sb.Append(create);
+        sb.Append("/*!50003 SET sql_mode = @saved_sql_mode */ ;\n");
+        if (timeZone is not null) sb.Append("/*!50106 SET TIME_ZONE = @save_time_zone */ ;\n");
+        return sb.Append('\n').ToString();
     }
 
     private static async Task<List<string>> OrderViewsAsync(MySqlConnection conn, string schema, List<string> views, CancellationToken ct)
@@ -330,7 +355,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             var create = await Rows(conn, $"SHOW CREATE {type} {SqlQuote.Qualified(schema, name)}", ct);
             if (create.Count == 0 || create[0][2] is not string body) continue;   // body is NULL without privileges
             if (o.AddDropStatements) await f.WriteAsync($"/*!50003 DROP {type} IF EXISTS {SqlQuote.Identifier(name)} */;\n");
-            await f.WriteAsync($"DELIMITER ;;\n{Definer(body, o)} ;;\nDELIMITER ;\n\n");
+            await f.WriteAsync(WithSqlMode(create[0][1] as string, null, $"DELIMITER ;;\n{Definer(body, o)} ;;\nDELIMITER ;\n"));
         }
     }
 
@@ -345,7 +370,8 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             var create = await Rows(conn, $"SHOW CREATE EVENT {SqlQuote.Qualified(schema, name)}", ct);
             if (create.Count == 0) continue;
             if (o.AddDropStatements) await f.WriteAsync($"/*!50106 DROP EVENT IF EXISTS {SqlQuote.Identifier(name)} */;\n");
-            await f.WriteAsync($"DELIMITER ;;\n/*!50106 {Definer(create[0][3] as string ?? "", o)} */ ;;\nDELIMITER ;\n\n");
+            await f.WriteAsync(WithSqlMode(create[0][1] as string, create[0][2] as string,
+                $"DELIMITER ;;\n/*!50106 {Definer(create[0][3] as string ?? "", o)} */ ;;\nDELIMITER ;\n"));
         }
     }
 

@@ -39,7 +39,7 @@ public sealed class HistoryService
 
     public void Add(string connection, string sql)
     {
-        var e = new HistoryEntry(DateTime.Now, connection, sql.Trim());
+        var e = new HistoryEntry(DateTime.Now, connection, Core.Sql.PasswordMask.Apply(sql.Trim()));
         try
         {
             File.AppendAllText(Path.Combine(Folder, $"{e.Time:yyyy-MM-dd}.sql"),

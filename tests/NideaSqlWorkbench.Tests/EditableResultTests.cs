@@ -122,6 +122,15 @@ public class EditableResultTests
     }
 
     [Fact]
+    public void WideDecimalKeepsEveryDigit()
+    {
+        var r = new QueryResult { Sql = "q", Columns = [Col("id", typeof(int), key: true), Col("n", typeof(decimal), "NEWDECIMAL")], Rows = [[1, 1m]] };
+        var e = new EditableResult(r, "shop");
+        Assert.True(e.TrySetText(e.Rows[0], 1, "12345678901234567890.0123456789", out _));
+        Assert.Equal(["UPDATE `shop`.`t` SET `n` = '12345678901234567890.0123456789' WHERE `id` = 1 LIMIT 1"], e.GenerateStatements());
+    }
+
+    [Fact]
     public void SameColumnTwiceChangesTogether()
     {
         var r = new QueryResult { Sql = "q", Columns = [Col("id", typeof(int), key: true), Col("v", typeof(string), "VARCHAR"), Col("v", typeof(string), "VARCHAR")], Rows = [[1, "a", "a"]] };

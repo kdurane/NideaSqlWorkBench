@@ -128,4 +128,27 @@ public class CompletionTests
         var l = await Labels("update customers set |");
         Assert.Contains("email", l);
     }
+
+    // everyday statements: (sql with caret, a label that must come first among names, a label that must not be offered)
+    [Theory]
+    [InlineData("UPDATE customers SET |", "email", "total")]
+    [InlineData("DELETE FROM orders WHERE |", "customer_id", "email")]
+    [InlineData("SELECT * FROM customers c JOIN orders o ON o.|", "customer_id", "email")]
+    [InlineData("SELECT * FROM orders o LEFT JOIN customers c USING (|", "", "")]
+    [InlineData("SELECT o.| FROM orders AS o", "total", "email")]
+    [InlineData("SELECT * FROM `shop`.`customers` WHERE |", "email", "total")]
+    [InlineData("SELECT * FROM customers WHERE name = 'it''s | here'", "", "email")]
+    [InlineData("SELECT * FROM customers -- note |", "", "email")]
+    [InlineData("SELECT * FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE |", "total", "")]
+    [InlineData("WITH big AS (SELECT * FROM orders) SELECT * FROM big b JOIN customers c ON c.|", "email", "total")]
+    [InlineData("SELECT COUNT(*) FROM orders GROUP BY |", "customer_id", "")]
+    [InlineData("SELECT * FROM orders ORDER BY total DESC LIMIT 10;\nSELECT * FROM customers WHERE |", "email", "total")]
+    [InlineData("INSERT INTO orders (customer_id, |", "total", "email")]
+    [InlineData("SELECT * FROM customers WHERE email LIKE \"a|", "", "email")]
+    public async Task EverydayStatements(string sql, string offered, string notOffered)
+    {
+        var labels = await Labels(sql);
+        if (offered.Length > 0) Assert.Contains(offered, labels);
+        if (notOffered.Length > 0) Assert.DoesNotContain(notOffered, labels);
+    }
 }

@@ -178,7 +178,12 @@ public sealed class EditableResult
         {
             try
             {
-                if (t == typeof(decimal)) value = decimal.Parse(s, NumberStyles.Float, inv);
+                if (t == typeof(decimal))
+                {
+                    var d = decimal.Parse(s, NumberStyles.Float, inv);
+                    // more digits than .NET's decimal keeps (DECIMAL goes to 65): the text, which the server stores exactly
+                    value = s.Count(char.IsAsciiDigit) > 28 && !s.Contains('e', StringComparison.OrdinalIgnoreCase) ? s : d;
+                }
                 else if (t == typeof(double)) value = double.Parse(s, NumberStyles.Float, inv);
                 else if (t == typeof(float)) value = float.Parse(s, NumberStyles.Float, inv);
                 else if (t == typeof(ulong) || t == typeof(uint) || t == typeof(ushort) || t == typeof(byte))

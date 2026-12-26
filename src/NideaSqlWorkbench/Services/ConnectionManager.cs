@@ -19,6 +19,17 @@ public sealed class ConnectionManager(ConnectionStore store, ISecretStore secret
         if (!p.SavePassword) return null;
         var pw = await Secrets.GetAsync(SecretStores.AppService, p.SecretKey);
         if (pw is not null) return pw;
+        if (p.SecretKey != p.LegacySecretKey)
+        {
+            // a tunnelled connection's password saved under the old shared key: copy it to its own key (the old one
+            // may belong to another connection too, so it stays)
+            pw = await Secrets.GetAsync(SecretStores.AppService, p.LegacySecretKey);
+            if (pw is not null)
+            {
+                await Secrets.SetAsync(SecretStores.AppService, p.SecretKey, pw, $"Nidea SQL Workbench: {p.Name}");
+                return pw;
+            }
+        }
         // saved before the rename: move it to the new name
         pw = await Secrets.GetAsync(SecretStores.OldAppService, p.SecretKey);
         if (pw is not null && await Secrets.SetAsync(SecretStores.AppService, p.SecretKey, pw, $"Nidea SQL Workbench: {p.Name}"))
@@ -29,7 +40,11 @@ public sealed class ConnectionManager(ConnectionStore store, ISecretStore secret
     public Task SavePasswordAsync(ConnectionProfile p, string password) =>
         Secrets.SetAsync(SecretStores.AppService, p.SecretKey, password, $"Nidea SQL Workbench: {p.Name}");
 
-    public Task ForgetPasswordAsync(ConnectionProfile p) => Secrets.RemoveAsync(SecretStores.AppService, p.SecretKey);
+    /// <summary>Removes the saved password, unless another saved connection uses the same keyring entry (a duplicate).</summary>
+    public Task ForgetPasswordAsync(ConnectionProfile p) =>
+        Store.Connections.Any(c => c.Id != p.Id && c.SecretKey == p.SecretKey)
+            ? Task.CompletedTask
+            : Secrets.RemoveAsync(SecretStores.AppService, p.SecretKey);
 
     /// <summary>
     /// Opens the connection (or returns it if it's already open): the saved password, else asks; asks again if the

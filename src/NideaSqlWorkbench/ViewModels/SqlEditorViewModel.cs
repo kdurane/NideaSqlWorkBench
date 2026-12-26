@@ -377,6 +377,9 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     private async Task SetAutoCommitAsync(bool on)
     {
         if (await SessionAsync() is not { } session) return;
+        // kept for a reconnect, so the session matches the toolbar
+        session.SessionSetup.RemoveAll(s => s.StartsWith("SET autocommit", StringComparison.Ordinal));
+        if (!on) session.SessionSetup.Add("SET autocommit = 0");
         await RunSimpleAsync(session, $"SET autocommit = {(on ? 1 : 0)}");
     }
 
@@ -433,30 +436,55 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             return;
         var saved = result.Data.Rows.Where(r => r.Inserted || r.IsModified).ToList();
         var insertIds = new List<long>();
+        var inUserTransaction = false;
         var entry = _shell.Output.Add(_connection.Name, $"Apply changes to {result.Data.Table}", "Running…", OutputStatus.Running);
         try
         {
             await session.WithConnectionAsync(async conn =>
             {
-                await using var tx = await conn.BeginTransactionAsync();
-                foreach (var change in changes)
+                async Task Exec(string sql)
                 {
-                    await using var cmd = new MySqlCommand(change.Sql, conn, tx);
-                    if (await cmd.ExecuteNonQueryAsync() == 0 && change.RowExistsSql is not null)
-                    {
-                        // nothing affected: fine if the row already had these values, not if it's gone (its key changed or it was deleted)
-                        await using var check = new MySqlCommand(change.RowExistsSql, conn, tx);
-                        if (await check.ExecuteScalarAsync() is null)
-                            throw new InvalidOperationException($"The row wasn't found (changed or deleted since it was read?):\n{change.Sql}");
-                    }
-                    if (change.IsInsert) insertIds.Add(cmd.LastInsertedId);
+                    await using var c = new MySqlCommand(sql, conn);
+                    await c.ExecuteNonQueryAsync();
                 }
-                await tx.CommitAsync();
+                // A transaction the user started here (START TRANSACTION, or autocommit off with changes made) must not
+                // be committed behind their back, which starting our own would do: the edits join it under a savepoint
+                // (undone alone if one fails), and the user's COMMIT keeps them.
+                try
+                {
+                    await using var probe = new MySqlCommand("SELECT @@in_transaction", conn);   // MariaDB only
+                    inUserTransaction = Convert.ToInt64(await probe.ExecuteScalarAsync() ?? 0) == 1;
+                }
+                catch (MySqlException) { inUserTransaction = !AutoCommit; }
+                await Exec(inUserTransaction ? "SAVEPOINT nidea_apply" : "START TRANSACTION");
+                try
+                {
+                    foreach (var change in changes)
+                    {
+                        await using var cmd = new MySqlCommand(change.Sql, conn);
+                        if (await cmd.ExecuteNonQueryAsync() == 0 && change.RowExistsSql is not null)
+                        {
+                            // nothing affected: fine if the row already had these values, not if it's gone (its key changed or it was deleted)
+                            await using var check = new MySqlCommand(change.RowExistsSql, conn);
+                            if (await check.ExecuteScalarAsync() is null)
+                                throw new InvalidOperationException($"The row wasn't found (changed or deleted since it was read?):\n{change.Sql}");
+                        }
+                        if (change.IsInsert) insertIds.Add(cmd.LastInsertedId);
+                    }
+                    await Exec(inUserTransaction ? "RELEASE SAVEPOINT nidea_apply" : "COMMIT");
+                }
+                catch
+                {
+                    try { await Exec(inUserTransaction ? "ROLLBACK TO SAVEPOINT nidea_apply" : "ROLLBACK"); } catch { /* connection gone: the server rolls back */ }
+                    throw;
+                }
                 return 0;
             });
             result.Data.AcceptChanges(insertIds);
-            entry.Status = OutputStatus.Ok;
-            entry.Message = $"{changes.Count} statement(s) applied";
+            entry.Status = inUserTransaction ? OutputStatus.Warning : OutputStatus.Ok;
+            entry.Message = inUserTransaction
+                ? $"{changes.Count} statement(s) applied inside your open transaction: COMMIT to keep them, ROLLBACK undoes them"
+                : $"{changes.Count} statement(s) applied";
             foreach (var c in changes) _shell.History.Add(_connection.Name, c.Sql);
         }
         catch (Exception e)
@@ -509,7 +537,13 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         var path = await _shell.Dialogs.PickOpenFileAsync("Open SQL Script", ("SQL scripts", ["*.sql"]), ("All files", ["*"]));
         if (path is null) return;
-        var text = await File.ReadAllTextAsync(path);
+        string text;
+        try { text = await File.ReadAllTextAsync(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await _shell.Dialogs.ShowErrorAsync("Open SQL Script", $"Couldn't read {path}:\n{e.Message}");
+            return;
+        }
         if (Document.TextLength == 0 && FilePath is null)
         {
             Document.Text = text;
@@ -532,16 +566,28 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             await SaveAs();
             return;
         }
-        await File.WriteAllTextAsync(FilePath, Document.Text);
-        IsDirty = false;
+        if (await WriteAsync(FilePath)) IsDirty = false;
+    }
+
+    private async Task<bool> WriteAsync(string path)
+    {
+        try
+        {
+            await File.WriteAllTextAsync(path, Document.Text);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await _shell.Dialogs.ShowErrorAsync("Save SQL Script", $"Couldn't save {path}:\n{e.Message}");
+            return false;
+        }
     }
 
     [RelayCommand]
     private async Task SaveAs()
     {
         var path = await _shell.Dialogs.PickSaveFileAsync("Save SQL Script", (FilePath is null ? _baseTitle : Path.GetFileName(FilePath)) + ".sql", ("SQL scripts", ["*.sql"]));
-        if (path is null) return;
-        await File.WriteAllTextAsync(path, Document.Text);
+        if (path is null || !await WriteAsync(path)) return;
         FilePath = path;
         IsDirty = false;
     }

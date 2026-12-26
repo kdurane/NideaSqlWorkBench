@@ -20,6 +20,8 @@ public partial class NavigatorView : UserControl
             };
         }
         AdminTree.Tapped += (_, e) => Activate(AdminTree, e);
+        // as in Workbench: a double click on a schema makes it the default schema (the arrow still opens it)
+        SchemaTree.ExpandsOnDoubleClick = n => n is not NavNode { Kind: NavKind.Schema };
         SchemaTree.ContextRequested += OnContextRequested;
     }
 

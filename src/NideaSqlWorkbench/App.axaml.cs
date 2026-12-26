@@ -61,6 +61,7 @@ public partial class App : Application
         if (savedLayout?.Root is { } savedRoot && !factory.TryRestore(savedRoot))
             LayoutStore.Reset();
         var shell = provider.GetRequiredService<Shell>();
+        WireErrorHandling(shell);
         shell.HomeFactory = () => new HomeViewModel(shell);
         shell.AutoSaver = new TabAutoSaver(shell, settings);
         SqlEditorViewModel.Navigator = provider.GetRequiredService<NavigatorViewModel>();
@@ -93,6 +94,55 @@ public partial class App : Application
             };
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static bool _showingError;
+
+    /// <summary>
+    /// An exception nothing caught (a button's command, a callback) is logged (data folder, errors.log), shown in
+    /// Output and in a dialog, and the app keeps running: a crash would lose unsaved scripts and unapplied edits.
+    /// </summary>
+    private static bool _errorHandlingWired;
+
+    private static void WireErrorHandling(Shell shell)
+    {
+        if (_errorHandlingWired) return;
+        _errorHandlingWired = true;
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            Report(shell, e.Exception, show: true);
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            e.SetObserved();
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => Report(shell, e.Exception, show: false));
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log(e.ExceptionObject as Exception);
+    }
+
+    private static void Report(Shell shell, Exception e, bool show)
+    {
+        Log(e);
+        var inner = e is AggregateException { InnerExceptions.Count: 1 } a ? a.InnerExceptions[0] : e;
+        try { shell.Output.Add("", "Unexpected error", inner.Message, OutputStatus.Error); } catch { /* the error display itself failed */ }
+        if (!show || _showingError) return;
+        _showingError = true;
+        _ = ShowAsync();
+
+        async Task ShowAsync()
+        {
+            try { await shell.Dialogs.ShowErrorAsync("Unexpected error", inner.Message + "\n\nThe details are in errors.log in the data folder."); }
+            catch { /* no window to show it in */ }
+            finally { _showingError = false; }
+        }
+    }
+
+    private static void Log(Exception? e)
+    {
+        if (e is null) return;
+        try { File.AppendAllText(Path.Combine(AppPaths.DataFolder, "errors.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {e}\n\n"); }
+        catch { /* can't log */ }
     }
 
     private static Dock.Model.Core.IHostWindow CreateFloatingWindow()
