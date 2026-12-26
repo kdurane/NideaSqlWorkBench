@@ -10,7 +10,7 @@
         <DockPanel>
             <Border Classes="toolbar" DockPanel.Dock="Top">
                 <Grid ColumnDefinitions="*,Auto,Auto">
-                    <TextBox Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter accounts" />
+                    <TextBox Classes="compact" Text="{Binding Filter, Delay=250}" PlaceholderText="Filter accounts" />
                     <Button Grid.Column="1" Classes="tool" Command="{Binding AddAccountCommand}" ToolTip.Tip="Add an account">
                         <PathIcon Data="{StaticResource Icon.Plus}" />
                     </Button>

@@ -59,9 +59,7 @@ public partial class ResultSetView : UserControl
         if (Vm is not { } vm) return;
         var dialogs = (IDialogService)App.Services.GetService(typeof(IDialogService))!;
         var name = vm.Data.Table ?? "result";
-        var path = await dialogs.PickSaveFileAsync("Export result", name + ".csv",
-            ("CSV", ["*.csv"]), ("Tab separated", ["*.tsv", "*.txt"]), ("JSON", ["*.json"]), ("SQL INSERT statements", ["*.sql"]),
-            ("Excel", ["*.xlsx"]), ("HTML", ["*.html"]), ("XML", ["*.xml"]));
+        var path = await dialogs.PickSaveFileAsync("Export result", name + ".csv", ResultExporter.Filters);
         if (path is null) return;
         try
         {

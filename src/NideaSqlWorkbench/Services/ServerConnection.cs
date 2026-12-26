@@ -16,11 +16,14 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     private readonly string? _password;
     private readonly List<DbSession> _sessions = [];
 
-    public ServerConnection(ConnectionProfile profile, string? password, AppSettings settings)
+    private readonly SshTunnel? _tunnel;
+
+    public ServerConnection(ConnectionProfile profile, string? password, AppSettings settings, SshTunnel? tunnel = null)
     {
         Profile = profile;
         _password = password;
-        Meta = new DbSession(profile, password);
+        _tunnel = tunnel;
+        Meta = Endpoint.NewSession();
         Schemas = new SchemaCache(Meta);
         Completion = new CompletionEngine(Schemas, new CompletionOptions { UpperCaseKeywords = settings.UpperCaseKeywords });
     }
@@ -28,6 +31,13 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     public ConnectionProfile Profile { get; }
     /// <summary>The password this connection was opened with (for the extra connections dumps and imports use).</summary>
     internal string? Password => _password;
+    /// <summary>Where extra connections (dumps, imports) go: the profile, password and tunnel end if any.</summary>
+    public DbEndpoint Endpoint => _tunnel is null
+        ? new(Profile, _password)
+        : new(Profile, _password, SshTunnel.LocalHost, _tunnel.LocalPort, _tunnel.EnsureConnectedAsync);
+
+    /// <summary>Set once the connection is open: disposing it then closes the SSH tunnel too (failed attempts keep it for the next).</summary>
+    public bool OwnsTunnel { get; set; }
     public DbSession Meta { get; }
     public SchemaCache Schemas { get; }
     public CompletionEngine Completion { get; }
@@ -61,7 +71,7 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     /// <summary>A new session for an editor tab, opened in <paramref name="schema"/> (or the profile's default).</summary>
     public async Task<DbSession> CreateSessionAsync(string? schema, CancellationToken ct = default)
     {
-        var s = new DbSession(Profile, _password);
+        var s = Endpoint.NewSession();
         await s.OpenAsync(ct);
         if (!string.IsNullOrEmpty(schema) && Schemas.SchemaNames.Contains(schema, StringComparer.OrdinalIgnoreCase))
             await s.UseSchemaAsync(schema, ct);
@@ -76,7 +86,7 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     }
 
     /// <summary>A short-lived extra connection (dumps, imports) that doesn't hold up the others.</summary>
-    public DbSession NewDetachedSession() => new(Profile, _password);
+    public DbSession NewDetachedSession() => Endpoint.NewSession();
 
     public async ValueTask DisposeAsync()
     {
@@ -84,5 +94,6 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
         lock (_sessions) { all = [.. _sessions]; _sessions.Clear(); }
         foreach (var s in all) await s.DisposeAsync();
         await Meta.DisposeAsync();
+        if (OwnsTunnel && _tunnel is not null) await _tunnel.DisposeAsync();
     }
 }

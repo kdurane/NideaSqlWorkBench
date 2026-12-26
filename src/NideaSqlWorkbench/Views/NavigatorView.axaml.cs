@@ -54,6 +54,7 @@ public partial class NavigatorView : UserControl
                 items.Add(Item("Copy CREATE Statement", vm.CopyCreateCommand));
                 items.Add(Item("Send CREATE Statement to SQL Editor", vm.SendCreateCommand));
                 items.Add(new Separator());
+                items.Add(Item("Table Data Import…", vm.TableDataImportCommand));
                 items.Add(Item("Dump Schema…", vm.DumpSchemaCommand));
                 items.Add(Item("Drop Schema…", vm.DropCommand));
                 break;
@@ -71,6 +72,9 @@ public partial class NavigatorView : UserControl
                 send.Items.Add(Item("CREATE Statement", vm.SendCreateCommand));
                 items.Add(send);
                 items.Add(new Separator());
+                items.Add(Item("Table Data Import…", vm.TableDataImportCommand));
+                items.Add(Item("Table Data Export…", vm.TableDataExportCommand));
+                items.Add(new Separator());
                 items.Add(Item("Create Table…", vm.CreateTableCommand));
                 items.Add(Item("Truncate Table…", vm.TruncateCommand));
                 items.Add(Item("Drop Table…", vm.DropCommand));
@@ -83,6 +87,7 @@ public partial class NavigatorView : UserControl
                 items.Add(Item("Copy Name", vm.CopyNameCommand));
                 items.Add(Item("Copy CREATE Statement", vm.CopyCreateCommand));
                 items.Add(Item("Send CREATE Statement to SQL Editor", vm.SendCreateCommand));
+                items.Add(Item("Table Data Export…", vm.TableDataExportCommand));
                 items.Add(new Separator());
                 items.Add(Item("Drop View…", vm.DropCommand));
                 break;
@@ -97,6 +102,7 @@ public partial class NavigatorView : UserControl
                 break;
             case NavKind.TablesFolder:
                 items.Add(Item("Create Table…", vm.CreateTableCommand));
+                items.Add(Item("Table Data Import…", vm.TableDataImportCommand));
                 break;
             case NavKind.ViewsFolder:
                 items.Add(Item("Create View…", vm.CreateObjectCommand));

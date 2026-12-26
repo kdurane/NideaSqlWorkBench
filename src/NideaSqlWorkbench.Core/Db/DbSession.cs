@@ -16,11 +16,15 @@ public sealed class DbSession : IAsyncDisposable
     private readonly string? _password;
     private readonly string? _host;
     private readonly int? _port;
+    private readonly Func<CancellationToken, Task>? _beforeConnect;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MySqlConnection? _connection;
 
-    public DbSession(ConnectionProfile profile, string? password, string? hostOverride = null, int? portOverride = null)
+    /// <param name="beforeConnect">Run before each connect (an SSH tunnel making sure it's up).</param>
+    public DbSession(ConnectionProfile profile, string? password, string? hostOverride = null, int? portOverride = null,
+        Func<CancellationToken, Task>? beforeConnect = null)
     {
+        _beforeConnect = beforeConnect;
         _profile = profile;
         _password = password;
         _host = hostOverride;
@@ -40,6 +44,7 @@ public sealed class DbSession : IAsyncDisposable
 
     public async Task OpenAsync(CancellationToken ct = default)
     {
+        if (_beforeConnect is not null) await _beforeConnect(ct);
         var cs = ConnectionFactory.Build(_profile, _password, null, _host, _port);
         var c = new MySqlConnection(cs.ConnectionString);
         await c.OpenAsync(ct);
@@ -296,6 +301,7 @@ public sealed class DbSession : IAsyncDisposable
         if (ConnectionId == 0) return;
         try
         {
+            if (_beforeConnect is not null) await _beforeConnect(CancellationToken.None);
             var cs = ConnectionFactory.Build(_profile, _password, "", _host, _port);
             await using var c = new MySqlConnection(cs.ConnectionString);
             await c.OpenAsync();

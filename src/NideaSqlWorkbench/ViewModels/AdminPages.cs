@@ -16,8 +16,17 @@ public static class AdminPages
             "users" => shell.OpenOrActivate<UsersViewModel>(d => d.Connection == conn, () => new UsersViewModel(conn, shell)),
             "export" => shell.OpenOrActivate<DataExportViewModel>(d => d.Connection == conn, () => new DataExportViewModel(conn, shell)),
             "import" => shell.OpenOrActivate<DataImportViewModel>(d => d.Connection == conn, () => new DataImportViewModel(conn, shell)),
+            "tableimport" => OpenTableImport(shell, conn, null, null),
             _ => null,
         };
+    }
+
+    /// <summary>A new Table Data Import tab (one per import: several can be set up side by side).</summary>
+    public static TableDataImportViewModel OpenTableImport(Shell shell, ServerConnection conn, string? schema, string? table)
+    {
+        var page = new TableDataImportViewModel(conn, shell, schema, table);
+        shell.OpenDocument(page);
+        return page;
     }
 }
 

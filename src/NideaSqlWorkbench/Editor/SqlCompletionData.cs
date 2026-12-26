@@ -13,7 +13,7 @@ namespace NideaSqlWorkbench.Editor;
 public sealed class SqlCompletionData(CompletionItem item) : ICompletionData
 {
     public CompletionItem Item { get; } = item;
-    public Avalonia.Media.IImage? Image => null;
+    public IImage? Image => null;
     public string Text => Item.Label;
     public double Priority => -Item.Priority;
     public object Description => Item.Detail;
@@ -39,7 +39,8 @@ public sealed class SqlCompletionData(CompletionItem item) : ICompletionData
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             panel.Children.Add(new PathIcon
             {
-                Width = 12, Height = 12,
+                Width = 12,
+                Height = 12,
                 Data = app.TryGetResource(Item.Kind == CompletionKind.Keyword ? "Icon.Minus" : icon, null, out var d) ? d as Geometry : null,
                 Foreground = app.TryGetResource(brush, app.ActualThemeVariant, out var b) ? b as IBrush : null,
             });
@@ -47,7 +48,10 @@ public sealed class SqlCompletionData(CompletionItem item) : ICompletionData
             if (Item.Detail.Length > 0 && Item.Kind != CompletionKind.Keyword)
                 panel.Children.Add(new TextBlock
                 {
-                    Text = Item.Detail, Opacity = 0.6, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                    Text = Item.Detail,
+                    Opacity = 0.6,
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
                 });
             return panel;
         }

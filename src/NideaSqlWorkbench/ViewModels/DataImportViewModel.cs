@@ -39,7 +39,7 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
         {
             // a folder dump: tables first, then routines/views files
             foreach (var f in Directory.GetFiles(Path, "*.sql*").Where(f => f.EndsWith(".sql") || f.EndsWith(".sql.gz"))
-                         .OrderBy(f => f.Contains("_routines", StringComparison.OrdinalIgnoreCase)).ThenBy(f => f))
+                         .OrderBy(f => System.IO.Path.GetFileName(f).Replace(".gz", "").EndsWith("_routines.sql", StringComparison.OrdinalIgnoreCase)).ThenBy(f => f))
                 Files.Add(f);
         }
         else if (!FromFolder && File.Exists(Path)) Files.Add(Path);
@@ -85,7 +85,7 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
         });
         try
         {
-            var restorer = new DumpRestorer(Conn.Profile, Conn.Password);
+            var restorer = new DumpRestorer(Conn.Endpoint);
             var options = new RestoreOptions
             {
                 Files = Files.ToList(),

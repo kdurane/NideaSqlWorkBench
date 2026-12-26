@@ -53,6 +53,7 @@ public sealed class DockViewCache(NavigatorViewModel navigator, InformationViewM
             UsersViewModel u => new UsersView { DataContext = u },
             DataExportViewModel de => new DataExportView { DataContext = de },
             DataImportViewModel di => new DataImportView { DataContext = di },
+            TableDataImportViewModel ti => new TableDataImportView { DataContext = ti },
             ToolDockable { Id: ToolIds.Navigator } => new NavigatorView { DataContext = navigator },
             ToolDockable { Id: ToolIds.Information } => new InformationView { DataContext = information },
             ToolDockable { Id: ToolIds.Output } => new OutputView { DataContext = output },

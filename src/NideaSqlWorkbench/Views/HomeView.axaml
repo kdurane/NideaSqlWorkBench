@@ -43,7 +43,7 @@
                         <TextBlock Text="Import from Workbench" />
                     </StackPanel>
                 </Button>
-                <TextBox Grid.Column="4" Width="220" Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter connections" />
+                <TextBox Grid.Column="4" Width="220" Classes="compact" Text="{Binding Filter, Delay=250}" PlaceholderText="Filter connections" />
             </Grid>
 
             <Border

@@ -57,6 +57,7 @@
                 <Separator />
                 <MenuItem Command="{Binding AdminCommand}" CommandParameter="export" Header="Data _Export" />
                 <MenuItem Command="{Binding AdminCommand}" CommandParameter="import" Header="Data _Import/Restore" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="tableimport" Header="_Table Data Import (CSV, JSON, Excel)" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Command="{Binding ToggleThemeCommand}" Header="Switch Dark / Light Theme" />

@@ -13,7 +13,7 @@
                     <TabStripItem Padding="10,2" Content="System Variables" FontSize="12.5" MinHeight="26" />
                 </TabStrip>
                 <Separator />
-                <TextBox Width="220" Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter variables" />
+                <TextBox Width="220" Classes="compact" Text="{Binding Filter, Delay=250}" PlaceholderText="Filter variables" />
                 <Button Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh">
                     <PathIcon Data="{StaticResource Icon.Refresh}" />
                 </Button>

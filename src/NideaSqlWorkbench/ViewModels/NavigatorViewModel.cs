@@ -284,7 +284,8 @@ public sealed partial class NavigatorViewModel : ObservableObject
                 Page("users", "Users and Privileges"),
                 Page("variables", "Status and System Variables"),
                 Page("export", "Data Export"),
-                Page("import", "Data Import/Restore")),
+                Page("import", "Data Import/Restore"),
+                Page("tableimport", "Table Data Import")),
             Section("PERFORMANCE",
                 Page("performance", "Dashboard")),
         ];
@@ -568,6 +569,38 @@ public sealed partial class NavigatorViewModel : ObservableObject
         if (SelectedConnection is not { } conn) return;
         var page = AdminPages.Open(_shell, conn, "export") as DataExportViewModel;
         if (node?.Schema is { Length: > 0 } s) page?.SelectOnly(s);
+    }
+
+    [RelayCommand]
+    private void TableDataImport(NavNode? node)
+    {
+        if (SelectedConnection is not { } conn) return;
+        var table = node?.Kind == NavKind.Table ? node.Table : null;
+        AdminPages.OpenTableImport(_shell, conn, node?.Schema is { Length: > 0 } s ? s : null, table);
+    }
+
+    [RelayCommand]
+    private async Task TableDataExport(NavNode? node)
+    {
+        if (node?.Kind is not (NavKind.Table or NavKind.View) || SelectedConnection is not { } conn) return;
+        var table = node.Table!;
+        var path = await _shell.Dialogs.PickSaveFileAsync($"Export {table}", table + ".csv", ResultExporter.Filters);
+        if (path is null) return;
+        var entry = _shell.Output.Add(conn.Name, $"Export {node.Schema}.{table} to {path}", "Running…", OutputStatus.Running);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var rows = await TableExporter.ExportAsync(conn, node.Schema, table, path, CancellationToken.None);
+            entry.Status = OutputStatus.Ok;
+            entry.Message = $"{rows:N0} row(s) exported";
+        }
+        catch (Exception e)
+        {
+            entry.Status = OutputStatus.Error;
+            entry.Message = e.Message;
+            await _shell.Dialogs.ShowErrorAsync("Table Data Export", e.Message);
+        }
+        entry.Duration = ValueFormatter.FormatDuration(sw.Elapsed);
     }
 
     private async Task RunDdlAsync(ServerConnection conn, string sql, string? schema)

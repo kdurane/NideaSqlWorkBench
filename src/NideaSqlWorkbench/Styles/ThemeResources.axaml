@@ -6,6 +6,9 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="ScrollBarThumbNormal" Color="#5599DD" />
+            <SolidColorBrush x:Key="ScrollBarThumbHover" Color="#3377CC" />
+            <SolidColorBrush x:Key="ScrollBarThumbDown" Color="#1A5FAA" />
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="avares://Dock.Avalonia.Themes.Fluent/Presets/Ide/VsCodeDark.axaml" />
             </ResourceDictionary.MergedDictionaries>
@@ -84,6 +87,9 @@
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="ScrollBarThumbNormal" Color="#5599DD" />
+            <SolidColorBrush x:Key="ScrollBarThumbHover" Color="#3377CC" />
+            <SolidColorBrush x:Key="ScrollBarThumbDown" Color="#1A5FAA" />
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="avares://Dock.Avalonia.Themes.Fluent/Presets/Ide/VsCodeLight.axaml" />
             </ResourceDictionary.MergedDictionaries>
@@ -94,6 +100,10 @@
             <SolidColorBrush x:Key="AppToolbarBackgroundBrush" Color="#F0F0F0" />
             <SolidColorBrush x:Key="AppHeaderBackgroundBrush" Color="#E4E4E4" />
             <SolidColorBrush x:Key="AppBorderBrush" Color="#C9C9C9" />
+            <!--  The VS Code light preset turns a hovered tab's text white (unreadable on its light tabs): keep it dark.  -->
+            <SolidColorBrush x:Key="DockDocumentTabPointerOverForegroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="DockDocumentTabClosePointerOverForegroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="DockTabHoverBackgroundBrush" Color="#E2E2E2" />
             <SolidColorBrush x:Key="CheckBoxBorderBrush" Color="#8A8A8A" />
             <SolidColorBrush x:Key="AppForegroundBrush" Color="#1E1E1E" />
             <SolidColorBrush x:Key="AppMutedForegroundBrush" Color="#6A6A6A" />

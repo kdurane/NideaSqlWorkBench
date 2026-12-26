@@ -3,36 +3,75 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:NideaSqlWorkbench.Controls"
+    xmlns:s="using:NideaSqlWorkbench.Services"
     xmlns:v="using:NideaSqlWorkbench.Views"
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
-    xmlns:s="using:NideaSqlWorkbench.Services"
     x:DataType="vm:NavigatorViewModel"
-    FontSize="{DynamicResource NavigatorFontSize}"
-    Background="{DynamicResource AppPanelBackgroundBrush}">
+    Background="{DynamicResource AppPanelBackgroundBrush}"
+    FontSize="{DynamicResource NavigatorFontSize}">
     <UserControl.Resources>
         <!--  A row: icon, name (bold for the default schema), muted detail; on hover, Workbench-style buttons on the right.  -->
         <DataTemplate x:Key="NodeTemplate" x:DataType="vm:NavNode">
-            <Grid ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{Binding ToolTipOrNull}">
-                <StackPanel Orientation="Horizontal" Spacing="5" ClipToBounds="True">
+            <Grid
+                Background="Transparent"
+                ColumnDefinitions="*,Auto"
+                ToolTip.Tip="{Binding ToolTipOrNull}">
+                <StackPanel
+                    ClipToBounds="True"
+                    Orientation="Horizontal"
+                    Spacing="5">
                     <PathIcon
                         Width="14"
                         Height="14"
                         Data="{Binding IconKey, Converter={x:Static v:ResourceKeyConverter.Instance}}"
                         Foreground="{Binding IconBrushKey, Converter={x:Static v:ResourceKeyConverter.Instance}}" />
-                    <TextBlock VerticalAlignment="Center" FontWeight="{Binding IsDefault, Converter={x:Static v:BoolConverters2.ToFontWeight}}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="11.5" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontWeight="{Binding IsDefault, Converter={x:Static v:BoolConverters2.ToFontWeight}}"
+                        Text="{Binding Text}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Classes="muted"
+                        FontSize="11.5"
+                        Text="{Binding Detail}"
+                        TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Classes="rowActions" Orientation="Horizontal" Margin="4,0,2,0">
-                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).InfoCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowInfo}" ToolTip.Tip="Information / inspector">
+                <StackPanel
+                    Grid.Column="1"
+                    Margin="4,0,2,0"
+                    Classes="rowActions"
+                    Orientation="Horizontal">
+                    <Button
+                        Classes="rowAction"
+                        Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).InfoCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding ShowInfo}"
+                        ToolTip.Tip="Information / inspector">
                         <PathIcon Data="{StaticResource Icon.Info}" />
                     </Button>
-                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).EditObjectCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowEdit}" ToolTip.Tip="{Binding EditTip}">
+                    <Button
+                        Classes="rowAction"
+                        Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).EditObjectCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding ShowEdit}"
+                        ToolTip.Tip="{Binding EditTip}">
                         <PathIcon Data="{StaticResource Icon.Edit}" />
                     </Button>
-                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).SelectRowsCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowOpen}" ToolTip.Tip="Select rows">
+                    <Button
+                        Classes="rowAction"
+                        Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).SelectRowsCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding ShowOpen}"
+                        ToolTip.Tip="Select rows">
                         <PathIcon Data="{StaticResource Icon.Table}" />
                     </Button>
-                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).RunRoutineCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowRun}" ToolTip.Tip="Run (CALL / SELECT into the editor)">
+                    <Button
+                        Classes="rowAction"
+                        Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).RunRoutineCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding ShowRun}"
+                        ToolTip.Tip="Run (CALL / SELECT into the editor)">
                         <PathIcon Classes="run" Data="{StaticResource Icon.Run}" />
                     </Button>
                 </StackPanel>
@@ -79,25 +118,55 @@
             <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="s:ServerConnection">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <PathIcon Width="13" Height="13" Data="{StaticResource Icon.Server}" />
+                        <PathIcon
+                            Width="13"
+                            Height="13"
+                            Data="{StaticResource Icon.Server}" />
                         <TextBlock Text="{Binding Name}" />
                     </StackPanel>
                 </DataTemplate>
             </ComboBox.ItemTemplate>
         </ComboBox>
 
-        <TabStrip Grid.Row="1" Margin="4,4,4,0" IsVisible="{Binding HasConnection}" SelectedIndex="{Binding TabIndex}">
-            <TabStripItem Padding="8,2" FontSize="12.5" Content="Schemas" MinHeight="28" />
-            <TabStripItem Padding="8,2" FontSize="12.5" Content="Administration" MinHeight="28" />
+        <TabStrip
+            Grid.Row="1"
+            Margin="4,4,4,0"
+            IsVisible="{Binding HasConnection}"
+            SelectedIndex="{Binding TabIndex}">
+            <TabStripItem
+                MinHeight="28"
+                Padding="8,2"
+                Content="Schemas"
+                FontSize="12.5" />
+            <TabStripItem
+                MinHeight="28"
+                Padding="8,2"
+                Content="Administration"
+                FontSize="12.5" />
         </TabStrip>
 
-        <Grid Grid.Row="2" Margin="6,4,6,4" ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding HasConnection}">
-            <TextBox Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter objects" />
-            <Button Grid.Column="1" Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh all">
-                <PathIcon Data="{StaticResource Icon.Refresh}" />
+        <Grid
+            Grid.Row="2"
+            Margin="6,4,6,4"
+            ColumnDefinitions="*,Auto,Auto"
+            IsVisible="{Binding HasConnection}">
+            <TextBox
+                Classes="compact"
+                PlaceholderText="Filter objects"
+                Text="{Binding Filter, Delay=250}" />
+            <Button
+                Grid.Column="1"
+                Classes="tool"
+                Command="{Binding RefreshCommand}"
+                ToolTip.Tip="Refresh all">
+                <PathIcon Classes="pageicon" Data="{StaticResource Icon.Refresh}" />
             </Button>
-            <Button Grid.Column="2" Classes="tool" Command="{Binding CreateSchemaCommand}" ToolTip.Tip="Create schema">
-                <PathIcon Data="{StaticResource Icon.Plus}" />
+            <Button
+                Grid.Column="2"
+                Classes="tool"
+                Command="{Binding CreateSchemaCommand}"
+                ToolTip.Tip="Create schema">
+                <PathIcon Classes="pageicon" Data="{StaticResource Icon.Plus}" />
             </Button>
         </Grid>
 

@@ -22,15 +22,18 @@ public sealed record RestoreProgress(string File, long BytesRead, long TotalByte
 /// <summary>
 /// Loads SQL dumps (ours, mysqldump's, Workbench's; plain or .gz) on its own connection, streaming the file and
 /// sending small statements in batches to cut round trips. DELIMITER blocks (routines, triggers) are honoured.
+/// With <see cref="RestoreOptions.ContinueOnError"/> statements go one at a time: after an error inside a batch the
+/// server skips the rest of it, and nothing says how far it got.
 /// </summary>
-public sealed class DumpRestorer(ConnectionProfile profile, string? password)
+public sealed class DumpRestorer(DbEndpoint endpoint)
 {
     private const int BatchBytes = 2 * 1024 * 1024;
     private const int SmallStatement = 64 * 1024;
 
     public async Task<RestoreProgress> RestoreAsync(RestoreOptions options, IProgress<RestoreProgress>? progress, Action<string>? log, CancellationToken ct)
     {
-        var cs = ConnectionFactory.Build(profile, password, "");
+        await endpoint.PrepareAsync(ct);
+        var cs = endpoint.Build("");
         cs.AllowLoadLocalInfile = false;
         await using var conn = new MySqlConnection(cs.ConnectionString);
         await conn.OpenAsync(ct);
@@ -50,7 +53,7 @@ public sealed class DumpRestorer(ConnectionProfile profile, string? password)
         {
             await using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
             var counter = new CountingStream(fs);
-            Stream s = file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new GZipStream(counter, CompressionMode.Decompress) : counter;
+            Stream s = IsGzip(file) ? new GZipStream(counter, CompressionMode.Decompress) : counter;
             using var reader = new StreamReader(s, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1 << 16);
 
             var batch = new StringBuilder();
@@ -68,7 +71,9 @@ public sealed class DumpRestorer(ConnectionProfile profile, string? password)
                 catch (MySqlException e)
                 {
                     errors++;
-                    lastError = $"{Path.GetFileName(file)} line {batchLine}: {e.Message}";
+                    lastError = batchCount == 1
+                        ? $"{Path.GetFileName(file)} line {batchLine}: {e.Message}"
+                        : $"{Path.GetFileName(file)}, statements from line {batchLine}: {e.Message}";
                     log?.Invoke(lastError);
                     if (!options.ContinueOnError) throw new RestoreException(lastError, e);
                 }
@@ -84,7 +89,7 @@ public sealed class DumpRestorer(ConnectionProfile profile, string? password)
                 if (options.ForceTargetSchema && Skip(st)) continue;
 
                 // a statement with a ';' inside (routine bodies) can't share a batch: the server would split it
-                var alone = text.Length >= SmallStatement || text.Contains(';');
+                var alone = options.ContinueOnError || text.Length >= SmallStatement || text.Contains(';');
                 if (alone || batch.Length + text.Length > BatchBytes) await Flush();
                 if (batch.Length == 0) batchLine = st.Line;
                 batch.Append(text).Append(";\n");
@@ -102,6 +107,13 @@ public sealed class DumpRestorer(ConnectionProfile profile, string? password)
             progress?.Report(new RestoreProgress(file, done, total, statements, errors, lastError));
         }
         return new RestoreProgress("", done, total, statements, errors, lastError);
+    }
+
+    /// <summary>Gzip by its magic bytes, not the name (a compressed dump may have been saved as .sql).</summary>
+    public static bool IsGzip(string file)
+    {
+        using var fs = File.OpenRead(file);
+        return fs.ReadByte() == 0x1f && fs.ReadByte() == 0x8b;
     }
 
     /// <summary>With a forced target schema, the dump's own USE / CREATE DATABASE are dropped.</summary>

@@ -1,5 +1,8 @@
 <!--  App-wide looks, picked by class: toolbars, flat icon buttons, muted text, panel headers.  -->
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:NideaSqlWorkbench.Controls">
+<Styles
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:NideaSqlWorkbench.Controls">
     <Style Selector="Window">
         <Setter Property="Background" Value="{DynamicResource AppWindowBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AppForegroundBrush}" />
@@ -96,15 +99,17 @@
     <Style Selector="ComboBox.compact">
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="6,2" />
+        <Setter Property="Margin" Value="4,0" />
     </Style>
 
     <!--  Forms: label + field rows  -->
-    <Style Selector="Grid.form > TextBlock">
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Margin" Value="0,0,12,0" />
-    </Style>
-    <Style Selector="Grid.form > :is(Control)">
+    <Style Selector="Grid.form &gt; :is(Control)">
         <Setter Property="Margin" Value="0,3" />
+    </Style>
+    <!--  after the rule above, so labels keep their gap  -->
+    <Style Selector="Grid.form &gt; TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,3,12,3" />
     </Style>
 
     <Style Selector="Button.accent">
@@ -183,4 +188,18 @@
         <Setter Property="Padding" Value="4,0" />
     </Style>
 
+    <Style Selector="PathIcon.pageicon">
+        <Setter Property="Width" Value="12" />
+        <Setter Property="Height" Value="12" />
+    </Style>
+
+    <!--  Dock tabs: a line between neighbours, so you can see where one tab ends and the next begins.  -->
+    <Style Selector="DocumentTabStripItem">
+        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,1,0" />
+    </Style>
+    <Style Selector="ToolTabStripItem">
+        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,1,0" />
+    </Style>
 </Styles>

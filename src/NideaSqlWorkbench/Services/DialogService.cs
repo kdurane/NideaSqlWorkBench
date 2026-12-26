@@ -28,6 +28,13 @@ public sealed class DialogService : IDialogService
         return ok ? (w.Password, w.Save) : null;
     }
 
+    public async Task<(string Secret, bool Save)?> AskSecretAsync(string title, string message, string subject, string fieldLabel, string okText = "Connect")
+    {
+        var w = new PasswordWindow(title, message, subject, fieldLabel, okText);
+        var ok = await ShowDialogAsync<bool>(w);
+        return ok ? (w.Password, w.Save) : null;
+    }
+
     public async Task<bool> ConfirmAsync(string title, string message, string okText = "OK", string? detail = null) =>
         await ShowDialogAsync<bool>(new MessageWindow(title, message, detail, okText, "Cancel"));
 

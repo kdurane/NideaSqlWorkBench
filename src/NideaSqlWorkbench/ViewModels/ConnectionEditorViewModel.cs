@@ -64,6 +64,9 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     [ObservableProperty] private int _sshPort;
     [ObservableProperty] private string _sshUser;
     [ObservableProperty] private string _sshKeyFile;
+    /// <summary>SSH password, or the key file's passphrase (kept in the keyring, never in the profile).</summary>
+    [ObservableProperty] private string _sshPassword = "";
+    private bool _sshPasswordLoaded;
     [ObservableProperty] private string _testMessage = "";
     [ObservableProperty] private bool _testFailed;
     [ObservableProperty] private bool _isTesting;
@@ -75,6 +78,12 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         var pw = await _manager.GetSavedPasswordAsync(_profile);
         if (pw is not null && Password.Length == 0) Password = pw;
         _passwordLoaded = true;
+        if (_profile.UseSsh)
+        {
+            var ssh = await _manager.GetSshSecretAsync(_profile);
+            if (ssh is not null && SshPassword.Length == 0) SshPassword = ssh;
+        }
+        _sshPasswordLoaded = true;
     }
 
     private ConnectionProfile Build()
@@ -103,6 +112,15 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task BrowseKeyFile()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var path = await _manager.Dialogs.PickOpenFileAsync("SSH private key", ("All files", ["*"]));
+        if (path is null) return;
+        SshKeyFile = path.StartsWith(home + "/", StringComparison.Ordinal) ? "~/" + path[(home.Length + 1)..] : path;
+    }
+
+    [RelayCommand]
     private async Task Test()
     {
         IsTesting = true;
@@ -110,8 +128,12 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         TestFailed = false;
         try
         {
-            var version = await ConnectionManager.TestAsync(Build(), Password);
+            var version = await _manager.TestAsync(Build(), Password, SshPassword.Length > 0 ? SshPassword : null);
             TestMessage = $"Connected. Server: {version}";
+        }
+        catch (SshCancelledException)
+        {
+            TestMessage = "Test cancelled.";
         }
         catch (Exception e)
         {
@@ -129,6 +151,8 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         else if (!p.SavePassword || (_passwordLoaded && Password.Length == 0)) await _manager.ForgetPasswordAsync(p);
         // host/port/user changed: the old keyring entry is stale
         if (!IsNew && p.SecretKey != _profile.SecretKey) await _manager.ForgetPasswordAsync(_profile);
+        if (p.UseSsh && SshPassword.Length > 0) await _manager.SaveSshSecretAsync(p, SshPassword);
+        else if (_sshPasswordLoaded && SshPassword.Length == 0) await _manager.ForgetSshSecretAsync(p);
         Result = p;
         return true;
     }

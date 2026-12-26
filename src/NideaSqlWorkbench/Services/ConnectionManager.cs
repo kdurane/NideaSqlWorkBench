@@ -8,6 +8,7 @@ public sealed class ConnectionManager(ConnectionStore store, ISecretStore secret
 {
     public ConnectionStore Store { get; } = store;
     public ISecretStore Secrets { get; } = secrets;
+    public IDialogService Dialogs { get; } = dialogs;
     public ObservableCollection<ServerConnection> Open { get; } = [];
 
     public event Action<ServerConnection>? Opened;
@@ -39,20 +40,47 @@ public sealed class ConnectionManager(ConnectionStore store, ISecretStore secret
         var existing = Open.FirstOrDefault(c => c.Profile.Id == profile.Id);
         if (existing is not null) return existing;
 
+        SshTunnel? tunnel;
+        try
+        {
+            tunnel = await OpenTunnelAsync(profile, null, ct);
+        }
+        catch (SshCancelledException)
+        {
+            return null;
+        }
+        var opened = false;
+        try
+        {
+            var conn = await LoginAsync(profile, tunnel, ct);
+            if (conn is null) return null;
+            conn.OwnsTunnel = true;
+            opened = true;
+            return conn;
+        }
+        finally
+        {
+            if (!opened && tunnel is not null) await tunnel.DisposeAsync();
+        }
+    }
+
+    /// <summary>The password loop: saved password, else ask; ask again when the server turns it down.</summary>
+    private async Task<ServerConnection?> LoginAsync(ConnectionProfile profile, SshTunnel? tunnel, CancellationToken ct)
+    {
         var password = await GetSavedPasswordAsync(profile);
         var asked = false;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             if (password is null)
             {
-                var answer = await dialogs.AskPasswordAsync(profile, attempt > 0);
+                var answer = await Dialogs.AskPasswordAsync(profile, attempt > 0);
                 if (answer is null) return null;
                 password = answer.Value.Password;
                 asked = true;
                 if (answer.Value.Save) profile.SavePassword = true;
             }
 
-            var conn = new ServerConnection(profile, password, settings);
+            var conn = new ServerConnection(profile, password, settings, tunnel);
             try
             {
                 await conn.OpenAsync(ct);
@@ -87,11 +115,42 @@ public sealed class ConnectionManager(ConnectionStore store, ISecretStore secret
         await conn.DisposeAsync();
     }
 
-    /// <summary>Tries a profile with a password (connection dialog's Test button). Returns the server version.</summary>
-    public static async Task<string> TestAsync(ConnectionProfile profile, string? password, CancellationToken ct = default)
+    /// <summary>Tries a profile with a password (connection dialog's Test button), through its SSH tunnel if it has
+    /// one. Returns the server version.</summary>
+    public async Task<string> TestAsync(ConnectionProfile profile, string? password, string? sshSecret, CancellationToken ct = default)
     {
-        await using var s = new Core.Db.DbSession(profile, password);
-        await s.OpenAsync(ct);
-        return s.ServerVersion;
+        var tunnel = await OpenTunnelAsync(profile, sshSecret, ct);   // SshCancelledException: the caller says so
+        try
+        {
+            await using var s = tunnel is null ? new Core.Db.DbSession(profile, password) : new Core.Db.DbSession(profile, password, SshTunnel.LocalHost, tunnel.LocalPort);
+            await s.OpenAsync(ct);
+            return tunnel is null ? s.ServerVersion : $"{s.ServerVersion} (through SSH {profile.SshHost})";
+        }
+        finally
+        {
+            if (tunnel is not null) await tunnel.DisposeAsync();
+        }
+    }
+
+    public Task<string?> GetSshSecretAsync(ConnectionProfile p) => Secrets.GetAsync(SecretStores.AppService, SshTunnel.SecretKey(p));
+
+    public Task SaveSshSecretAsync(ConnectionProfile p, string secret) =>
+        Secrets.SetAsync(SecretStores.AppService, SshTunnel.SecretKey(p), secret, $"Nidea SQL Workbench SSH: {p.Name}");
+
+    public Task ForgetSshSecretAsync(ConnectionProfile p) => Secrets.RemoveAsync(SecretStores.AppService, SshTunnel.SecretKey(p));
+
+    /// <summary>
+    /// The profile's SSH tunnel (null without SSH), logging in with its key or the saved (else asked) password. Runs off
+    /// the UI thread: SSH.NET asks about host keys on its own thread and waits for the answer.
+    /// </summary>
+    public async Task<SshTunnel?> OpenTunnelAsync(ConnectionProfile profile, string? secret, CancellationToken ct)
+    {
+        if (!profile.UseSsh) return null;
+        secret ??= await GetSshSecretAsync(profile);
+        var prompts = new SshPrompts(Dialogs);
+        string? used = null;
+        var tunnel = await Task.Run(() => SshTunnel.OpenAsync(profile, secret, prompts, s => used = s, ct), ct);
+        if (used is not null && prompts.Save) await SaveSshSecretAsync(profile, used);
+        return tunnel;
     }
 }

@@ -9,132 +9,187 @@ using NideaSqlWorkbench.ViewModels;
 
 namespace NideaSqlWorkbench.Services;
 
-/// <summary>Writes a result grid's rows (as shown: filtered and sorted) to a file; the format comes from the extension.</summary>
+/// <summary>Rows to export: column names and the rows themselves (read once, in order, so they can stream from a query).</summary>
+public sealed record ExportData(IReadOnlyList<string> Headers, IEnumerable<object?[]> Rows, string? Table);
+
+/// <summary>
+/// Writes rows to a file; the format comes from the extension. Used for result grids (rows as shown: filtered and
+/// sorted) and for whole tables streamed from the server (Table Data Export).
+/// </summary>
 public static class ResultExporter
 {
+    public static readonly (string Name, string[] Patterns)[] Filters =
+    [
+        ("CSV", ["*.csv"]), ("Tab separated", ["*.tsv", "*.txt"]), ("JSON", ["*.json"]), ("SQL INSERT statements", ["*.sql"]),
+        ("Excel", ["*.xlsx"]), ("HTML", ["*.html"]), ("XML", ["*.xml"]),
+    ];
+
     public static void Export(ResultSetViewModel r, string path)
     {
-        var ext = Path.GetExtension(path).ToLowerInvariant();
-        switch (ext)
+        var headers = Enumerable.Range(0, r.ColumnCount).Select(r.ColumnHeader).ToList();
+        Export(new ExportData(headers, GridRows(r), r.Data.Table), path);
+    }
+
+    private static IEnumerable<object?[]> GridRows(ResultSetViewModel r)
+    {
+        for (var i = 0; i < r.RowCount; i++)
         {
-            case ".xlsx": Excel(r, path); return;
-            case ".json": Json(r, path); return;
-            case ".sql": Sql(r, path); return;
-            case ".html" or ".htm": Html(r, path); return;
-            case ".xml": Xml(r, path); return;
-            case ".tsv" or ".txt": Delimited(r, path, '\t'); return;
-            default: Delimited(r, path, ','); return;
+            var row = new object?[r.ColumnCount];
+            for (var c = 0; c < row.Length; c++) row[c] = r.GetValue(i, c);
+            yield return row;
         }
     }
 
-    private static IEnumerable<int> Cols(ResultSetViewModel r) => Enumerable.Range(0, r.ColumnCount);
-
-    private static void Delimited(ResultSetViewModel r, string path, char sep)
+    /// <summary>Writes the rows; returns how many were written.</summary>
+    public static long Export(ExportData d, string path)
     {
-        using var w = new StreamWriter(path, false, new UTF8Encoding(true));
-        string Q(string s) => s.IndexOfAny([sep, '"', '\n', '\r']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-        w.WriteLine(string.Join(sep, Cols(r).Select(c => Q(r.ColumnHeader(c)))));
-        for (var i = 0; i < r.RowCount; i++)
-            w.WriteLine(string.Join(sep, Cols(r).Select(c => r.GetValue(i, c) is { } v ? Q(ValueFormatter.FormatFull(v)) : "NULL")));
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        return ext switch
+        {
+            ".xlsx" => Excel(d, path),
+            ".json" => Json(d, path),
+            ".sql" => Sql(d, path),
+            ".html" or ".htm" => Html(d, path),
+            ".xml" => Xml(d, path),
+            ".tsv" or ".txt" => Delimited(d, path, '\t'),
+            _ => Delimited(d, path, ','),
+        };
     }
 
-    private static void Json(ResultSetViewModel r, string path)
+    private static long Delimited(ExportData d, string path, char sep)
+    {
+        using var w = new StreamWriter(path, false, new UTF8Encoding(true), 1 << 16);
+        string Q(string s) => s.IndexOfAny([sep, '"', '\n', '\r']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+        w.WriteLine(string.Join(sep, d.Headers.Select(Q)));
+        long n = 0;
+        foreach (var row in d.Rows)
+        {
+            w.WriteLine(string.Join(sep, row.Select(v => v is not null ? Q(ValueFormatter.FormatFull(v)) : "NULL")));
+            n++;
+        }
+        return n;
+    }
+
+    private static long Json(ExportData d, string path)
     {
         using var fs = File.Create(path);
         using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
         w.WriteStartArray();
-        for (var i = 0; i < r.RowCount; i++)
+        long n = 0;
+        foreach (var row in d.Rows)
         {
             w.WriteStartObject();
-            foreach (var c in Cols(r))
+            for (var c = 0; c < d.Headers.Count; c++)
             {
-                w.WritePropertyName(r.ColumnHeader(c));
-                switch (r.GetValue(i, c))
+                w.WritePropertyName(d.Headers[c]);
+                switch (row[c])
                 {
                     case null: w.WriteNullValue(); break;
                     case bool b: w.WriteBooleanValue(b); break;
                     case int or long or short or sbyte or byte or uint or ulong or ushort or decimal or double or float:
-                        w.WriteRawValue(ValueFormatter.Format(r.GetValue(i, c)));
+                        w.WriteRawValue(ValueFormatter.Format(row[c]));
                         break;
                     case var v: w.WriteStringValue(ValueFormatter.FormatFull(v)); break;
                 }
             }
             w.WriteEndObject();
+            if (++n % 1000 == 0) w.Flush();
         }
         w.WriteEndArray();
+        return n;
     }
 
-    private static void Sql(ResultSetViewModel r, string path)
+    private static long Sql(ExportData d, string path)
     {
-        using var w = new StreamWriter(path, false, new UTF8Encoding(false));
-        var table = SqlQuote.Identifier(r.Data.Table ?? "result");
-        var cols = string.Join(", ", Cols(r).Select(c => SqlQuote.Identifier(r.ColumnHeader(c))));
-        for (var i = 0; i < r.RowCount; i++)
-            w.WriteLine($"INSERT INTO {table} ({cols}) VALUES ({string.Join(", ", Cols(r).Select(c => SqlQuote.Literal(r.GetValue(i, c))))});");
+        using var w = new StreamWriter(path, false, new UTF8Encoding(false), 1 << 16);
+        var table = SqlQuote.Identifier(d.Table ?? "result");
+        var cols = string.Join(", ", d.Headers.Select(SqlQuote.Identifier));
+        long n = 0;
+        foreach (var row in d.Rows)
+        {
+            w.WriteLine($"INSERT INTO {table} ({cols}) VALUES ({string.Join(", ", row.Select(SqlQuote.Literal))});");
+            n++;
+        }
+        return n;
     }
 
-    private static void Html(ResultSetViewModel r, string path)
+    private static long Html(ExportData d, string path)
     {
-        using var w = new StreamWriter(path, false, new UTF8Encoding(false));
+        using var w = new StreamWriter(path, false, new UTF8Encoding(false), 1 << 16);
         w.WriteLine("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>table{border-collapse:collapse;font-family:sans-serif;font-size:13px}td,th{border:1px solid #ccc;padding:3px 6px}th{background:#eee}</style></head><body><table><tr>");
-        foreach (var c in Cols(r)) w.Write($"<th>{WebUtility.HtmlEncode(r.ColumnHeader(c))}</th>");
+        foreach (var h in d.Headers) w.Write($"<th>{WebUtility.HtmlEncode(h)}</th>");
         w.WriteLine("</tr>");
-        for (var i = 0; i < r.RowCount; i++)
+        long n = 0;
+        foreach (var row in d.Rows)
         {
             w.Write("<tr>");
-            foreach (var c in Cols(r)) w.Write($"<td>{WebUtility.HtmlEncode(r.GetValue(i, c) is { } v ? ValueFormatter.FormatFull(v) : "NULL")}</td>");
+            foreach (var v in row) w.Write($"<td>{WebUtility.HtmlEncode(v is not null ? ValueFormatter.FormatFull(v) : "NULL")}</td>");
             w.WriteLine("</tr>");
+            n++;
         }
         w.WriteLine("</table></body></html>");
+        return n;
     }
 
-    private static void Xml(ResultSetViewModel r, string path)
+    private static long Xml(ExportData d, string path)
     {
         using var w = XmlWriter.Create(path, new XmlWriterSettings { Indent = true });
         w.WriteStartElement("rows");
-        for (var i = 0; i < r.RowCount; i++)
+        long n = 0;
+        foreach (var row in d.Rows)
         {
             w.WriteStartElement("row");
-            foreach (var c in Cols(r))
+            for (var c = 0; c < d.Headers.Count; c++)
             {
                 w.WriteStartElement("field");
-                w.WriteAttributeString("name", r.ColumnHeader(c));
-                if (r.GetValue(i, c) is { } v) w.WriteString(ValueFormatter.FormatFull(v));
+                w.WriteAttributeString("name", d.Headers[c]);
+                if (row[c] is { } v) w.WriteString(ValueFormatter.FormatFull(v));
                 else w.WriteAttributeString("null", "true");
                 w.WriteEndElement();
             }
             w.WriteEndElement();
+            n++;
         }
         w.WriteEndElement();
+        return n;
     }
 
-    private static void Excel(ResultSetViewModel r, string path)
+    /// <summary>An Excel sheet holds 1,048,576 rows: the header and this many more.</summary>
+    private const int ExcelMaxRows = 1_048_575;
+
+    private static long Excel(ExportData d, string path)
     {
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add(SafeSheetName(r.Data.Table ?? "Result"));
-        foreach (var c in Cols(r))
+        var ws = wb.Worksheets.Add(SafeSheetName(d.Table ?? "Result"));
+        for (var c = 0; c < d.Headers.Count; c++)
         {
-            ws.Cell(1, c + 1).Value = r.ColumnHeader(c);
+            ws.Cell(1, c + 1).Value = d.Headers[c];
             ws.Cell(1, c + 1).Style.Font.Bold = true;
         }
-        for (var i = 0; i < r.RowCount; i++)
-        foreach (var c in Cols(r))
+        var n = 0;
+        foreach (var row in d.Rows)
         {
-            var cell = ws.Cell(i + 2, c + 1);
-            switch (r.GetValue(i, c))
+            if (n == ExcelMaxRows) throw new InvalidOperationException($"An Excel sheet holds at most {ExcelMaxRows:N0} rows; export to CSV instead.");
+            for (var c = 0; c < row.Length; c++)
             {
-                case null: break;
-                case DateTime d: cell.Value = d; break;
-                case bool b: cell.Value = b; break;
-                case int or long or short or sbyte or byte or uint or ushort or double or float or decimal:
-                    cell.Value = Convert.ToDouble(r.GetValue(i, c), CultureInfo.InvariantCulture);
-                    break;
-                case var v: cell.Value = ValueFormatter.FormatFull(v); break;
+                var cell = ws.Cell(n + 2, c + 1);
+                switch (row[c])
+                {
+                    case null: break;
+                    case DateTime dt: cell.Value = dt; break;
+                    case bool b: cell.Value = b; break;
+                    case int or long or short or sbyte or byte or uint or ushort or double or float or decimal:
+                        cell.Value = Convert.ToDouble(row[c], CultureInfo.InvariantCulture);
+                        break;
+                    case var v: cell.Value = ValueFormatter.FormatFull(v); break;
+                }
             }
+            n++;
         }
         ws.SheetView.FreezeRows(1);
-        ws.Columns().AdjustToContents(1, Math.Min(r.RowCount + 1, 200));
+        ws.Columns().AdjustToContents(1, Math.Min(n + 1, 200));
         wb.SaveAs(path);
+        return n;
     }
 
     private static string SafeSheetName(string name)

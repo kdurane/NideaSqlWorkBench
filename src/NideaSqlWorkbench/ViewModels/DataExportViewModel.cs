@@ -13,6 +13,8 @@ public sealed partial class ExportObject : ObservableObject
     public bool IsView { get; init; }
     public string Kind => IsView ? "view" : "table";
     [ObservableProperty] private bool _isChecked = true;
+    /// <summary>Dump this table's rows (off: structure only, e.g. for big log tables).</summary>
+    [ObservableProperty] private bool _includeData = true;
 }
 
 public sealed partial class ExportSchema : ObservableObject
@@ -42,10 +44,13 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
     }
 
     public ObservableCollection<ExportSchema> Schemas { get; } = [];
-    public static string[] ContentOptions { get; } = ["Dump Structure and Data", "Dump Structure Only", "Dump Data Only"];
 
     [ObservableProperty] private ExportSchema? _selectedSchema;
-    [ObservableProperty] private int _contentIndex;
+    [ObservableProperty] private bool _includeStructure = true;
+    [ObservableProperty] private bool _includeData = true;
+    [ObservableProperty] private bool _includeViews = true;
+    [ObservableProperty] private bool _stripDefiners;
+    [ObservableProperty] private bool _addLocks = true;
     [ObservableProperty] private bool _separateFiles;
     [ObservableProperty] private string _outputPath;
     [ObservableProperty] private bool _includeRoutines = true;
@@ -65,9 +70,17 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
         if (value is { Loaded: false }) _ = LoadObjectsAsync(value);
     }
 
-    partial void OnSeparateFilesChanged(bool value)
+    partial void OnSeparateFilesChanged(bool value) => OutputPath = FixExtension(OutputPath);
+
+    partial void OnCompressChanged(bool value) => OutputPath = FixExtension(OutputPath);
+
+    /// <summary>A file gets .sql (.sql.gz when compressed); a folder no extension.</summary>
+    private string FixExtension(string path)
     {
-        OutputPath = value ? Path.ChangeExtension(OutputPath, null) : OutputPath.EndsWith(".sql") ? OutputPath : OutputPath + ".sql";
+        var bare = path;
+        foreach (var ext in new[] { ".gz", ".sql" })
+            if (bare.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) bare = bare[..^ext.Length];
+        return SeparateFiles ? bare : bare + (Compress ? ".sql.gz" : ".sql");
     }
 
     private async Task LoadObjectsAsync(ExportSchema s)
@@ -83,7 +96,7 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
     {
         foreach (var s in Schemas) s.IsChecked = s.Name.Equals(schema, StringComparison.OrdinalIgnoreCase);
         SelectedSchema = Schemas.FirstOrDefault(s => s.IsChecked);
-        OutputPath = Path.Combine(Path.GetDirectoryName(OutputPath) ?? "", $"{schema}_{DateTime.Now:yyyyMMdd}" + (SeparateFiles ? "" : ".sql"));
+        OutputPath = FixExtension(Path.Combine(Path.GetDirectoryName(OutputPath) ?? "", $"{schema}_{DateTime.Now:yyyyMMdd}"));
     }
 
     [RelayCommand]
@@ -104,20 +117,25 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
         var path = SeparateFiles
             ? await Shell.Dialogs.PickFolderAsync("Export to folder")
             : await Shell.Dialogs.PickSaveFileAsync("Export to file", Path.GetFileName(OutputPath), ("SQL", ["*.sql"]), ("Compressed SQL", ["*.sql.gz"]));
-        if (path is not null) OutputPath = path;
+        if (path is null) return;
+        OutputPath = path;
+        if (!SeparateFiles) Compress = path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
     }
 
     [RelayCommand]
     private async Task Start()
     {
         var objects = new Dictionary<string, List<string>>();
+        var skipData = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in Schemas)
         {
             if (s.Loaded)
             {
-                var picked = s.Objects.Where(o => o.IsChecked).Select(o => o.Name).ToList();
-                if (picked.Count == 0) continue;
-                objects[s.Name] = picked.Count == s.Objects.Count ? [] : picked;
+                var picked = s.Objects.Where(o => o.IsChecked).ToList();
+                // a schema with no tables still has its CREATE, routines and events
+                if (picked.Count == 0 && !(s.IsChecked && s.Objects.Count == 0)) continue;
+                objects[s.Name] = picked.Count == s.Objects.Count ? [] : picked.Select(o => o.Name).ToList();
+                foreach (var o in picked.Where(o => !o.IsView && !o.IncludeData)) skipData.Add(DumpOptions.Key(s.Name, o.Name));
             }
             else if (s.IsChecked) objects[s.Name] = [];
         }
@@ -126,21 +144,36 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
             await Shell.Dialogs.ShowInfoAsync("Data Export", "Tick at least one schema or table to export.");
             return;
         }
+        if (!IncludeStructure && !IncludeData)
+        {
+            await Shell.Dialogs.ShowInfoAsync("Data Export", "Tick table structure, table data, or both.");
+            return;
+        }
+        if (!SeparateFiles && OutputPath.Trim().EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) Compress = true;   // typed a .gz name
+        OutputPath = FixExtension(OutputPath.Trim());
         if (!SeparateFiles && File.Exists(OutputPath) &&
             !await Shell.Dialogs.ConfirmAsync("Data Export", $"{OutputPath} already exists. Replace it?", "Replace"))
+            return;
+        if (SeparateFiles && Directory.Exists(OutputPath) && Directory.EnumerateFileSystemEntries(OutputPath).Any() &&
+            !await Shell.Dialogs.ConfirmAsync("Data Export", $"{OutputPath} isn't empty. Files of the same name will be replaced.", "Export"))
             return;
 
         var options = new DumpOptions
         {
             Objects = objects,
-            Content = (DumpContent)ContentIndex,
+            IncludeStructure = IncludeStructure,
+            IncludeData = IncludeData,
+            SkipDataFor = skipData,
+            IncludeViews = IncludeViews,
+            StripDefiners = StripDefiners,
+            AddLocks = AddLocks,
             IncludeRoutines = IncludeRoutines,
             IncludeEvents = IncludeEvents,
             IncludeTriggers = IncludeTriggers,
             IncludeCreateSchema = IncludeCreateSchema,
             AddDropStatements = AddDrop,
             SingleTransaction = SingleTransaction,
-            Compress = Compress || OutputPath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase),
+            Compress = Compress,
             OutputPath = OutputPath,
             SeparateFiles = SeparateFiles,
         };
@@ -157,7 +190,7 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
         });
         try
         {
-            var writer = new DumpWriter(Conn.Profile, Conn.Password);
+            var writer = new DumpWriter(Conn.Endpoint);
             await Task.Run(() => writer.WriteAsync(options, progress, _cts.Token));
             Progress = 100;
             Status = $"Export finished in {ValueFormatter.FormatDuration(sw.Elapsed)}";

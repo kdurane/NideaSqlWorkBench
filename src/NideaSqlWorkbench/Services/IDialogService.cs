@@ -6,6 +6,8 @@ namespace NideaSqlWorkbench.Services;
 public interface IDialogService
 {
     Task<(string Password, bool Save)?> AskPasswordAsync(ConnectionProfile profile, bool retry);
+    /// <summary>Any other password (SSH password, key passphrase): the secret and "save in keyring", or null.</summary>
+    Task<(string Secret, bool Save)?> AskSecretAsync(string title, string message, string subject, string fieldLabel, string okText = "Connect");
     Task<bool> ConfirmAsync(string title, string message, string okText = "OK", string? detail = null);
     Task ShowErrorAsync(string title, string message);
     Task ShowInfoAsync(string title, string message);

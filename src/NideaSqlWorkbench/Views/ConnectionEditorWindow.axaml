@@ -32,7 +32,7 @@
         </StackPanel>
         <TabControl Classes="results">
             <TabItem Header="Parameters">
-                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,90" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
                     <TextBlock Text="Hostname" />
                     <TextBox Grid.Column="1" Classes="compact" Text="{Binding Host}" />
                     <TextBlock Grid.Column="2" Margin="12,0,8,0" Text="Port" />
@@ -69,17 +69,22 @@
                 </Grid>
             </TabItem>
             <TabItem Header="SSH">
-                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,90" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Classes="form">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
                     <CheckBox Grid.ColumnSpan="4" Content="Connect through an SSH tunnel" IsChecked="{Binding UseSsh}" />
                     <TextBlock Grid.Row="1" Text="SSH Hostname" />
-                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SshHost}" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SshHost}" IsEnabled="{Binding UseSsh}" />
                     <TextBlock Grid.Row="1" Grid.Column="2" Margin="12,0,8,0" Text="Port" />
-                    <NumericUpDown Grid.Row="1" Grid.Column="3" FormatString="0" Minimum="1" Value="{Binding SshPort}" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="3" FormatString="0" Minimum="1" Maximum="65535" Value="{Binding SshPort}" IsEnabled="{Binding UseSsh}" />
                     <TextBlock Grid.Row="2" Text="SSH Username" />
-                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding SshUser}" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding SshUser}" IsEnabled="{Binding UseSsh}" PlaceholderText="(your login name)" />
                     <TextBlock Grid.Row="3" Text="SSH Key File" />
-                    <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Text="{Binding SshKeyFile}" />
-                    <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Classes="muted" Text="SSH tunnels come in the next phase: these settings are saved but not used yet." TextWrapping="Wrap" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Text="{Binding SshKeyFile}" IsEnabled="{Binding UseSsh}" PlaceholderText="(~/.ssh/id_ed25519, id_ecdsa or id_rsa if there)" />
+                    <Button Grid.Row="3" Grid.Column="2" Margin="6,3,0,3" Command="{Binding BrowseKeyFileCommand}" Content="…" IsEnabled="{Binding UseSsh}" />
+                    <TextBlock Grid.Row="4" Text="SSH Password" />
+                    <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding SshPassword}" IsEnabled="{Binding UseSsh}"
+                             PlaceholderText="(asked when needed)" ToolTip.Tip="The SSH password, or the key file's passphrase; kept in the system keyring" />
+                    <TextBlock Grid.Row="5" Grid.ColumnSpan="4" Classes="muted" TextWrapping="Wrap"
+                               Text="With a tunnel, the Hostname and Port on the Parameters tab are as the SSH server sees them: usually 127.0.0.1 and 3306. A new server's host key is shown for you to trust once." />
                 </Grid>
             </TabItem>
         </TabControl>

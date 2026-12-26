@@ -25,6 +25,7 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Views.DockChrome.Register();
         AppPaths.MoveOldDataFolder();
         var settings = AppSettings.Load();
         ApplySettings(settings);

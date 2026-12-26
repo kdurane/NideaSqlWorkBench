@@ -29,7 +29,7 @@ public sealed class ConnectionProfile
     /// <summary>The schema last used in the SQL editor, to reopen there.</summary>
     public string LastSchema { get; set; } = "";
 
-    // SSH tunnel (phase 2: stored now so profiles don't change shape later)
+    // SSH tunnel: Host/Port above are then as the SSH server sees them (often 127.0.0.1:3306)
     public bool UseSsh { get; set; }
     public string SshHost { get; set; } = "";
     public int SshPort { get; set; } = 22;
@@ -37,7 +37,7 @@ public sealed class ConnectionProfile
     public string SshKeyFile { get; set; } = "";
 
     [JsonIgnore]
-    public string Summary => $"{User}@{Host}:{Port}";
+    public string Summary => UseSsh ? $"{User}@{Host}:{Port} via SSH {SshHost}" : $"{User}@{Host}:{Port}";
 
     /// <summary>The keyring key for this connection's password.</summary>
     [JsonIgnore]

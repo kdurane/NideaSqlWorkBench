@@ -11,7 +11,7 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="MinHeight" Value="0" />
         </Style>
-        <Style Selector="Grid.row > TextBlock">
+        <Style Selector="Grid.row &gt; TextBlock">
             <Setter Property="FontSize" Value="{DynamicResource OutputFontSize}" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -19,15 +19,46 @@
         </Style>
     </UserControl.Styles>
     <DockPanel>
-        <Border Classes="toolbar" DockPanel.Dock="Top" MinHeight="26" Padding="4,0">
-            <Grid ColumnDefinitions="28,44,70,140,*,180,Auto" Classes="row">
-                <TextBlock Grid.Column="1" Classes="header" Text="#" />
-                <TextBlock Grid.Column="2" Classes="header" Text="TIME" />
-                <TextBlock Grid.Column="3" Classes="header" Text="CONNECTION" />
-                <TextBlock Grid.Column="4" Classes="header" Text="ACTION · MESSAGE" />
-                <TextBlock Grid.Column="5" Classes="header" Text="DURATION / FETCH" />
-                <Button Grid.Column="6" Classes="tool" Command="{Binding ClearCommand}" ToolTip.Tip="Clear the output">
-                    <PathIcon Width="12" Height="12" Data="{StaticResource Icon.Close}" />
+        <Border
+            MinHeight="26"
+            Padding="4,0"
+            Classes="toolbar"
+            DockPanel.Dock="Top">
+            <Grid Classes="row" ColumnDefinitions="28,44,70,140,*,180,Auto">
+                <TextBlock
+                    Grid.Column="1"
+                    Classes="header"
+                    FontSize="11"
+                    Text="#" />
+                <TextBlock
+                    Grid.Column="2"
+                    Classes="header"
+                    FontSize="11"
+                    Text="TIME" />
+                <TextBlock
+                    Grid.Column="3"
+                    Classes="header"
+                    FontSize="11"
+                    Text="CONNECTION" />
+                <TextBlock
+                    Grid.Column="4"
+                    Classes="header"
+                    FontSize="11"
+                    Text="ACTION · MESSAGE" />
+                <TextBlock
+                    Grid.Column="5"
+                    Classes="header"
+                    FontSize="11"
+                    Text="DURATION / FETCH" />
+                <Button
+                    Grid.Column="6"
+                    Classes="tool"
+                    Command="{Binding ClearCommand}"
+                    ToolTip.Tip="Clear the output">
+                    <PathIcon
+                        Width="12"
+                        Height="12"
+                        Data="{StaticResource Icon.Close}" />
                 </Button>
             </Grid>
         </Border>
@@ -45,21 +76,34 @@
             </ListBox.ContextMenu>
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:OutputEntry">
-                    <Grid MinHeight="22" ColumnDefinitions="28,44,70,140,*,180" Classes="row" ToolTip.Tip="{Binding Message}">
+                    <Grid
+                        MinHeight="22"
+                        Classes="row"
+                        ColumnDefinitions="28,44,70,140,*,180"
+                        ToolTip.Tip="{Binding Message}">
                         <PathIcon
                             Width="13"
                             Height="13"
                             Data="{Binding Status, Converter={x:Static v:OutputStatusIconConverter.Instance}}"
                             Foreground="{Binding Status, Converter={x:Static v:OutputStatusIconConverter.Instance}, ConverterParameter=brush}" />
-                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Index}" />
-                        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding TimeText}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            Classes="muted"
+                            Text="{Binding Index}" />
+                        <TextBlock
+                            Grid.Column="2"
+                            Classes="muted"
+                            Text="{Binding TimeText}" />
                         <TextBlock Grid.Column="3" Text="{Binding Connection}" />
                         <TextBlock Grid.Column="4">
                             <Run Text="{Binding Action}" />
                             <Run Foreground="{DynamicResource AppMutedForegroundBrush}" Text="  ·  " />
                             <Run Foreground="{Binding Status, Converter={x:Static v:OutputStatusIconConverter.Instance}, ConverterParameter=brush}" Text="{Binding Message}" />
                         </TextBlock>
-                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding Duration}" />
+                        <TextBlock
+                            Grid.Column="5"
+                            Classes="muted"
+                            Text="{Binding Duration}" />
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>

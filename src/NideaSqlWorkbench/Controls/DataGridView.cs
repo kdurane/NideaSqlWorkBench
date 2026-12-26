@@ -60,8 +60,9 @@ public sealed class DataGridView : Grid
     public bool ShowHorizontalGridLines { get => GetValue(ShowHorizontalGridLinesProperty); set => SetValue(ShowHorizontalGridLinesProperty, value); }
 
     private readonly GridCanvas _canvas;
-    private readonly ScrollBar _vScroll = new() { Orientation = Orientation.Vertical, AllowAutoHide = false };
-    private readonly ScrollBar _hScroll = new() { Orientation = Orientation.Horizontal, AllowAutoHide = false };
+    // AllowAutoHide: the app's thin, grow-on-hover bars (Styles/ScrollBarStyles), as in NideaAvalonia's DataGrid
+    private readonly ScrollBar _vScroll = new() { Orientation = Orientation.Vertical, AllowAutoHide = true };
+    private readonly ScrollBar _hScroll = new() { Orientation = Orientation.Horizontal, AllowAutoHide = true };
     private readonly TextBox _editor = new() { IsVisible = false, BorderThickness = new Thickness(1), Padding = new Thickness(3, 0), MinHeight = 0, VerticalContentAlignment = VerticalAlignment.Center };
 
     public DataGridView()

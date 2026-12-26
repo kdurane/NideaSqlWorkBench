@@ -1,9 +1,7 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Threading;
 using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
@@ -18,8 +16,8 @@ namespace NideaSqlWorkbench.Editor;
 /// </summary>
 public sealed class SqlEditorSupport
 {
-    private static readonly HashSet<string> CompleteAfterSpace = new(StringComparer.OrdinalIgnoreCase)
-        { "FROM", "JOIN", "INTO", "UPDATE", "TABLE", "USE", "CALL", "DESCRIBE", "DESC", "TRUNCATE", "WHERE", "AND", "OR", "ON", "SELECT", "BY", "SET" };
+    private static readonly HashSet<string> CompleteAfterSpace =
+        [with(StringComparer.OrdinalIgnoreCase), "FROM", "JOIN", "INTO", "UPDATE", "TABLE", "USE", "CALL", "DESCRIBE", "DESC", "TRUNCATE", "WHERE", "AND", "OR", "ON", "SELECT", "BY", "SET"];
 
     private readonly TextEditor _editor;
     private readonly Func<CompletionEngine?> _engine;

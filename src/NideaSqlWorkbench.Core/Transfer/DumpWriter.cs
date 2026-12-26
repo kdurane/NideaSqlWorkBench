@@ -7,26 +7,37 @@ using MySqlConnector;
 
 namespace NideaSqlWorkbench.Core.Transfer;
 
-public enum DumpContent { StructureAndData, StructureOnly, DataOnly }
-
 public sealed class DumpOptions
 {
-    /// <summary>schema → tables to dump (empty list = every table and view of the schema).</summary>
+    /// <summary>schema → tables and views to dump (empty list = all of them). A schema with no tables still gets its
+    /// CREATE DATABASE, routines and events.</summary>
     public Dictionary<string, List<string>> Objects { get; init; } = [];
-    public DumpContent Content { get; init; } = DumpContent.StructureAndData;
+    /// <summary>CREATE TABLE / CREATE VIEW statements.</summary>
+    public bool IncludeStructure { get; init; } = true;
+    /// <summary>Table rows (INSERTs).</summary>
+    public bool IncludeData { get; init; } = true;
+    /// <summary>"schema.table" (lower case) whose rows are skipped even when <see cref="IncludeData"/> is on (log tables…).</summary>
+    public HashSet<string> SkipDataFor { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool IncludeViews { get; init; } = true;
     public bool IncludeCreateSchema { get; init; } = true;
     public bool IncludeRoutines { get; init; } = true;
     public bool IncludeEvents { get; init; } = true;
     public bool IncludeTriggers { get; init; } = true;
     public bool AddDropStatements { get; init; } = true;
+    /// <summary>Leave out DEFINER=user@host, so the dump loads on a server without those accounts.</summary>
+    public bool StripDefiners { get; init; }
     /// <summary>START TRANSACTION WITH CONSISTENT SNAPSHOT (a consistent dump of InnoDB tables without locking).</summary>
     public bool SingleTransaction { get; init; } = true;
+    /// <summary>LOCK TABLES … WRITE around each table's INSERTs (mysqldump's --add-locks: faster loads).</summary>
+    public bool AddLocks { get; init; } = true;
     /// <summary>Rows go into one INSERT until it reaches this size.</summary>
     public int MaxInsertBytes { get; init; } = 1024 * 1024;
     public bool Compress { get; init; }
     /// <summary>A single .sql file, or (if <see cref="SeparateFiles"/>) a folder with schema_table.sql files.</summary>
     public required string OutputPath { get; init; }
     public bool SeparateFiles { get; init; }
+
+    public static string Key(string schema, string table) => schema + "." + table;
 }
 
 public sealed record DumpProgress(string Schema, string Object, long Rows, long TotalRowsEstimate, int ObjectIndex, int ObjectCount, long Bytes);
@@ -34,13 +45,15 @@ public sealed record DumpProgress(string Schema, string Object, long Rows, long 
 /// <summary>
 /// Writes SQL dumps the way mysqldump does (so the mysql client, Workbench and our own restore can load them):
 /// version comments that set and restore session variables, DROP/CREATE, extended INSERTs, routines and triggers in
-/// DELIMITER blocks. Uses its own connection, reading tables in one consistent snapshot.
+/// DELIMITER blocks. Uses its own connection, reading tables in one consistent snapshot. A folder dump is laid out as
+/// Workbench's "dump project folder": schema_table.sql per table, schema_routines.sql for views, routines and events.
 /// </summary>
-public sealed class DumpWriter(ConnectionProfile profile, string? password)
+public sealed class DumpWriter(DbEndpoint endpoint)
 {
     public async Task WriteAsync(DumpOptions options, IProgress<DumpProgress>? progress, CancellationToken ct)
     {
-        var cs = ConnectionFactory.Build(profile, password, "");
+        await endpoint.PrepareAsync(ct);
+        var cs = endpoint.Build("");
         cs.AllowZeroDateTime = true;
         cs.ConvertZeroDateTime = false;
         await using var conn = new MySqlConnection(cs.ConnectionString);
@@ -63,44 +76,58 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
             {
                 var name = r.GetString(0);
                 if (tables.Count > 0 && !tables.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-                plan.Add((schema, name, r.GetString(1) == "VIEW", r.IsDBNull(2) ? 0 : Convert.ToInt64(r.GetValue(2))));
+                var isView = r.GetString(1) == "VIEW";
+                if (isView && !(options.IncludeViews && options.IncludeStructure)) continue;
+                plan.Add((schema, name, isView, r.IsDBNull(2) ? 0 : Convert.ToInt64(r.GetValue(2))));
             }
         }
-        var totalRows = plan.Where(p => !p.IsView).Sum(p => p.Rows);
+        bool WantsData(string schema, string table) => options.IncludeData && !options.SkipDataFor.Contains(DumpOptions.Key(schema, table));
+        var totalRows = plan.Where(p => !p.IsView && WantsData(p.Schema, p.Name)).Sum(p => p.Rows);
         long rowsDone = 0;
         var index = 0;
+
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string FileFor(string name)
+        {
+            var baseName = Safe(name);
+            var candidate = baseName;
+            for (var n = 2; !usedNames.Add(candidate); n++) candidate = $"{baseName}_{n}";
+            return Path.Combine(options.OutputPath, candidate + ".sql" + (options.Compress ? ".gz" : ""));
+        }
 
         if (options.SeparateFiles) Directory.CreateDirectory(options.OutputPath);
         DumpFile? single = options.SeparateFiles ? null : await DumpFile.OpenAsync(options.OutputPath, options.Compress, conn.ServerVersion, ct);
         try
         {
-            foreach (var schemaGroup in plan.GroupBy(p => p.Schema))
+            foreach (var schema in options.Objects.Keys)
             {
-                var schema = schemaGroup.Key;
-
-                DumpFile? routinesFile = null;
-                if (single is not null)
-                {
-                    await WriteSchemaHeaderAsync(conn, single, schema, options, ct);
-                }
+                var items = plan.Where(p => p.Schema == schema).ToList();
+                // schema_routines.sql is the views/routines file (as in Workbench's folders): a table called
+                // "routines" gets schema_routines_2.sql, so the restore still loads that file last
+                var routinesFile = Safe($"{schema}_routines");
+                usedNames.Add(routinesFile);
+                if (single is not null) await WriteSchemaHeaderAsync(conn, single, schema, options, ct);
 
                 // tables, then views (views may use tables and each other)
                 var views = new List<string>();
-                foreach (var item in schemaGroup)
+                foreach (var item in items)
                 {
                     ct.ThrowIfCancellationRequested();
                     index++;
                     if (item.IsView) { views.Add(item.Name); continue; }
-                    var file = single ?? await DumpFile.OpenAsync(Path.Combine(options.OutputPath, Safe($"{schema}_{item.Name}.sql") + (options.Compress ? ".gz" : "")), options.Compress, conn.ServerVersion, ct);
+                    var data = WantsData(schema, item.Name);
+                    var triggers = options.IncludeTriggers && options.IncludeStructure;
+                    if (!options.IncludeStructure && !data && !triggers) continue;
+                    var file = single ?? await DumpFile.OpenAsync(FileFor($"{schema}_{item.Name}"), options.Compress, conn.ServerVersion, ct);
                     try
                     {
-                        if (single is null) await file.WriteAsync($"USE {SqlQuote.Identifier(schema)};\n\n");
+                        if (single is null) await WriteSchemaHeaderAsync(conn, file, schema, options, ct);
                         progress?.Report(new DumpProgress(schema, item.Name, rowsDone, totalRows, index, plan.Count, file.Bytes));
-                        if (options.Content != DumpContent.DataOnly) await WriteTableStructureAsync(conn, file, schema, item.Name, options, ct);
-                        if (options.Content != DumpContent.StructureOnly)
+                        if (options.IncludeStructure) await WriteTableStructureAsync(conn, file, schema, item.Name, options, ct);
+                        if (data)
                             rowsDone = await WriteTableDataAsync(conn, file, schema, item.Name, options,
                                 n => progress?.Report(new DumpProgress(schema, item.Name, n, totalRows, index, plan.Count, file.Bytes)), rowsDone, ct);
-                        if (options.IncludeTriggers && options.Content != DumpContent.DataOnly) await WriteTriggersAsync(conn, file, schema, item.Name, ct);
+                        if (triggers) await WriteTriggersAsync(conn, file, schema, item.Name, options, ct);
                     }
                     finally
                     {
@@ -108,21 +135,21 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
                     }
                 }
 
-                if (options.Content != DumpContent.DataOnly)
+                var routines = options.IncludeStructure && options.IncludeRoutines;
+                var events = options.IncludeStructure && options.IncludeEvents;
+                if (views.Count == 0 && !routines && !events) continue;
+                var target = single ?? await DumpFile.OpenAsync(Path.Combine(options.OutputPath, routinesFile + ".sql" + (options.Compress ? ".gz" : "")), options.Compress, conn.ServerVersion, ct);
+                try
                 {
-                    var target = single ?? (routinesFile = await DumpFile.OpenAsync(Path.Combine(options.OutputPath, Safe($"{schema}_routines.sql") + (options.Compress ? ".gz" : "")), options.Compress, conn.ServerVersion, ct));
-                    try
-                    {
-                        if (single is null) await target.WriteAsync($"USE {SqlQuote.Identifier(schema)};\n\n");
-                        foreach (var v in await OrderViewsAsync(conn, schema, views, ct))
-                            await WriteViewAsync(conn, target, schema, v, options, ct);
-                        if (options.IncludeRoutines) await WriteRoutinesAsync(conn, target, schema, options, ct);
-                        if (options.IncludeEvents) await WriteEventsAsync(conn, target, schema, options, ct);
-                    }
-                    finally
-                    {
-                        if (routinesFile is not null) await routinesFile.DisposeAsync();
-                    }
+                    if (single is null) await WriteSchemaHeaderAsync(conn, target, schema, options, ct);
+                    foreach (var v in await OrderViewsAsync(conn, schema, views, ct))
+                        await WriteViewAsync(conn, target, schema, v, options, ct);
+                    if (routines) await WriteRoutinesAsync(conn, target, schema, options, ct);
+                    if (events) await WriteEventsAsync(conn, target, schema, options, ct);
+                }
+                finally
+                {
+                    if (single is null) await target.DisposeAsync();
                 }
             }
         }
@@ -132,6 +159,8 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
         }
         if (options.SingleTransaction) await Exec(conn, "COMMIT", CancellationToken.None);
     }
+
+    private static string Definer(string create, DumpOptions o) => o.StripDefiners ? SqlNames.StripDefiner(create) : create;
 
     private static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
@@ -198,7 +227,8 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
 
         var q = SqlQuote.Identifier(table);
         await f.WriteAsync($"--\n-- Dumping data for table {q}\n--\n\n");
-        await f.WriteAsync($"LOCK TABLES {q} WRITE;\n/*!40000 ALTER TABLE {q} DISABLE KEYS */;\n");
+        if (o.AddLocks) await f.WriteAsync($"LOCK TABLES {q} WRITE;\n");
+        await f.WriteAsync($"/*!40000 ALTER TABLE {q} DISABLE KEYS */;\n");
 
         await using var cmd = new MySqlCommand($"SELECT {select} FROM {SqlQuote.Qualified(schema, table)}", conn);
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -215,7 +245,7 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
                 if (i > 0) sb.Append(',');
                 object? v;
                 try { v = r.IsDBNull(i) ? null : r.GetValue(i); }
-                catch (Exception e) when (e is InvalidCastException or FormatException) { v = r.GetString(i); }
+                catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { v = r.GetString(i); }
                 sb.Append(v is MySqlDateTime md ? (md.IsValidDateTime ? SqlQuote.Literal(md.GetDateTime()) : $"'{md.Year:0000}-{md.Month:00}-{md.Day:00} {md.Hour:00}:{md.Minute:00}:{md.Second:00}'") : SqlQuote.Literal(v));
             }
             sb.Append(')');
@@ -237,12 +267,13 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
             sb.Append(";\n");
             await f.WriteAsync(sb.ToString());
         }
-        await f.WriteAsync($"/*!40000 ALTER TABLE {q} ENABLE KEYS */;\nUNLOCK TABLES;\n\n");
+        await f.WriteAsync($"/*!40000 ALTER TABLE {q} ENABLE KEYS */;\n");
+        await f.WriteAsync(o.AddLocks ? "UNLOCK TABLES;\n\n" : "\n");
         report(rowsBefore + rows);
         return rowsBefore + rows;
     }
 
-    private static async Task WriteTriggersAsync(MySqlConnection conn, DumpFile f, string schema, string table, CancellationToken ct)
+    private static async Task WriteTriggersAsync(MySqlConnection conn, DumpFile f, string schema, string table, DumpOptions o, CancellationToken ct)
     {
         var triggers = await Rows(conn, "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = @s AND EVENT_OBJECT_TABLE = @t ORDER BY ACTION_ORDER",
             ct, ("@s", schema), ("@t", table));
@@ -251,7 +282,7 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
             var name = (string)t[0]!;
             var create = await Rows(conn, $"SHOW CREATE TRIGGER {SqlQuote.Qualified(schema, name)}", ct);
             if (create.Count == 0) continue;
-            await f.WriteAsync($"DELIMITER ;;\n/*!50003 {create[0][2]} */;;\nDELIMITER ;\n\n");
+            await f.WriteAsync($"DELIMITER ;;\n/*!50003 {Definer(create[0][2] as string ?? "", o)} */;;\nDELIMITER ;\n\n");
         }
     }
 
@@ -284,7 +315,7 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
         var q = SqlQuote.Identifier(view);
         await f.WriteAsync($"--\n-- View {q}\n--\n\n");
         if (o.AddDropStatements) await f.WriteAsync($"/*!50001 DROP VIEW IF EXISTS {q}*/;\n/*!50001 DROP TABLE IF EXISTS {q}*/;\n");
-        await f.WriteAsync($"/*!50001 {SqlNames.StripSchema(create[0][1] as string ?? "", schema)} */;\n\n");
+        await f.WriteAsync($"/*!50001 {Definer(SqlNames.StripSchema(create[0][1] as string ?? "", schema), o)} */;\n\n");
     }
 
     private static async Task WriteRoutinesAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, CancellationToken ct)
@@ -299,7 +330,7 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
             var create = await Rows(conn, $"SHOW CREATE {type} {SqlQuote.Qualified(schema, name)}", ct);
             if (create.Count == 0 || create[0][2] is not string body) continue;   // body is NULL without privileges
             if (o.AddDropStatements) await f.WriteAsync($"/*!50003 DROP {type} IF EXISTS {SqlQuote.Identifier(name)} */;\n");
-            await f.WriteAsync($"DELIMITER ;;\n{body} ;;\nDELIMITER ;\n\n");
+            await f.WriteAsync($"DELIMITER ;;\n{Definer(body, o)} ;;\nDELIMITER ;\n\n");
         }
     }
 
@@ -314,7 +345,7 @@ public sealed class DumpWriter(ConnectionProfile profile, string? password)
             var create = await Rows(conn, $"SHOW CREATE EVENT {SqlQuote.Qualified(schema, name)}", ct);
             if (create.Count == 0) continue;
             if (o.AddDropStatements) await f.WriteAsync($"/*!50106 DROP EVENT IF EXISTS {SqlQuote.Identifier(name)} */;\n");
-            await f.WriteAsync($"DELIMITER ;;\n/*!50106 {create[0][3]} */ ;;\nDELIMITER ;\n\n");
+            await f.WriteAsync($"DELIMITER ;;\n/*!50106 {Definer(create[0][3] as string ?? "", o)} */ ;;\nDELIMITER ;\n\n");
         }
     }
 

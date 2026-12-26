@@ -8,12 +8,15 @@
     <DockPanel Margin="16,12">
         <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
             <TextBlock Classes="title" Text="Data Export" />
-            <TextBlock Classes="muted" Text="Tick the schemas (or open one and tick its tables), choose what to include, and export to a SQL dump." />
+            <TextBlock Classes="muted" Text="Tick the schemas (or open one and tick its tables), choose what to include, and export to a SQL dump. Untick a table's data box to dump only its structure." />
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="{Binding SeparateFiles, Converter={x:Static BoolConverters.Not}, StringFormat='{}{0}'}" IsVisible="False" />
+                <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,12,0">
+                    <RadioButton Content="To a single file" GroupName="target" IsChecked="{Binding !SeparateFiles}" />
+                    <RadioButton Content="To a folder (a file per table)" GroupName="target" IsChecked="{Binding SeparateFiles}" />
+                </StackPanel>
                 <TextBox Grid.Column="1" Classes="compact" Text="{Binding OutputPath}" />
                 <Button Grid.Column="2" Margin="6,0,0,0" Command="{Binding BrowseCommand}" Content="…" />
             </Grid>
@@ -48,32 +51,45 @@
                 </ListBox>
             </DockPanel>
             <DockPanel Grid.Column="2">
-                <TextBlock DockPanel.Dock="Top" Margin="0,4,0,8" Classes="header" Text="OBJECTS IN THE SELECTED SCHEMA" />
+                <Grid DockPanel.Dock="Top" Margin="0,4,0,8" ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="header" Text="OBJECTS IN THE SELECTED SCHEMA" />
+                    <TextBlock Grid.Column="1" Margin="0,0,8,0" Classes="muted" Text="data" ToolTip.Tip="Untick to dump a table's structure without its rows" />
+                </Grid>
                 <ListBox BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" ItemsSource="{Binding SelectedSchema.Objects, FallbackValue={x:Null}}">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ExportObject">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
                                 <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" />
-                                <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
-                                <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="11" Text="{Binding Kind}" />
-                            </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="6,0,0,0" Orientation="Horizontal" Spacing="6">
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
+                                    <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Kind}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="2" MinWidth="0" IsChecked="{Binding IncludeData}" IsVisible="{Binding !IsView}"
+                                          IsEnabled="{Binding IsChecked}" ToolTip.Tip="Dump this table's rows" />
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
             <StackPanel Grid.Column="4" Spacing="8">
                 <TextBlock Classes="header" Text="OPTIONS" />
-                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:DataExportViewModel.ContentOptions}" SelectedIndex="{Binding ContentIndex}" />
-                <CheckBox Content="Dump stored procedures and functions" IsChecked="{Binding IncludeRoutines}" />
-                <CheckBox Content="Dump events" IsChecked="{Binding IncludeEvents}" />
-                <CheckBox Content="Dump triggers" IsChecked="{Binding IncludeTriggers}" />
+                <CheckBox Content="Table structure (CREATE TABLE)" IsChecked="{Binding IncludeStructure}" />
+                <CheckBox Content="Table data (INSERT)" IsChecked="{Binding IncludeData}" />
+                <StackPanel Spacing="8" IsEnabled="{Binding IncludeStructure}">
+                    <CheckBox Content="Views" IsChecked="{Binding IncludeViews}" />
+                    <CheckBox Content="Triggers" IsChecked="{Binding IncludeTriggers}" />
+                    <CheckBox Content="Stored procedures and functions" IsChecked="{Binding IncludeRoutines}" />
+                    <CheckBox Content="Events" IsChecked="{Binding IncludeEvents}" />
+                </StackPanel>
+                <Separator Margin="0,4" />
                 <CheckBox Content="Include CREATE SCHEMA" IsChecked="{Binding IncludeCreateSchema}" />
                 <CheckBox Content="Add DROP statements" IsChecked="{Binding AddDrop}" />
+                <CheckBox Content="Leave out DEFINER clauses" IsChecked="{Binding StripDefiners}"
+                          ToolTip.Tip="For loading on another server that doesn't have the same user accounts" />
+                <CheckBox Content="Lock tables while loading rows" IsChecked="{Binding AddLocks}" IsEnabled="{Binding IncludeData}"
+                          ToolTip.Tip="LOCK TABLES around each table's INSERTs (faster loads; needs the LOCK TABLES privilege)" />
                 <CheckBox Content="Single transaction (consistent snapshot)" IsChecked="{Binding SingleTransaction}" />
                 <CheckBox Content="Compress (.gz)" IsChecked="{Binding Compress}" />
-                <Separator Margin="0,4" />
-                <RadioButton Content="Export to a single file" GroupName="target" IsChecked="{Binding !SeparateFiles}" />
-                <RadioButton Content="Export to a folder (a file per table)" GroupName="target" IsChecked="{Binding SeparateFiles}" />
             </StackPanel>
         </Grid>
     </DockPanel>
