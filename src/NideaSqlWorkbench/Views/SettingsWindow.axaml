@@ -5,7 +5,8 @@
     xmlns:v="using:NideaSqlWorkbench.Views"
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     Title="Settings"
-    Width="620"
+    Width="700"
+    MinWidth="560"
     Height="520"
     x:DataType="vm:SettingsViewModel"
     Classes="customChrome"
@@ -53,11 +54,11 @@
                     <TextBlock
                         Classes="muted"
                         FontSize="12"
-                        Text="Each area has its own font and size. Leave a font empty to use the interface font. A list of names separated by commas uses the first one installed."
+                        Text="Each area has its own font and size. An empty font follows the interface font; with several names (comma separated) the first installed one is used."
                         TextWrapping="Wrap" />
                     <Grid
                         Classes="form"
-                        ColumnDefinitions="Auto,260,90"
+                        ColumnDefinitions="Auto,*,76"
                         ColumnSpacing="8"
                         RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
                         <TextBlock Classes="muted" Text="Area" />
@@ -69,8 +70,9 @@
                             Grid.Column="2"
                             Classes="muted"
                             Text="Size" />
-                        <TextBlock Grid.Row="1" Text="Interface (menus, toolbars, forms)" />
+                        <TextBlock Grid.Row="1" Text="Interface" />
                         <AutoCompleteBox
+                            Classes="compact"
                             Grid.Row="1"
                             Grid.Column="1"
                             FilterMode="ContainsOrdinal"
@@ -81,11 +83,13 @@
                         <ComboBox
                             Grid.Row="1"
                             Grid.Column="2"
+                            Classes="compact"
                             HorizontalAlignment="Stretch"
                             ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
                             SelectedItem="{Binding Settings.UiFontSize}" />
                         <TextBlock Grid.Row="2" Text="SQL editors" />
                         <AutoCompleteBox
+                            Classes="compact"
                             Grid.Row="2"
                             Grid.Column="1"
                             FilterMode="ContainsOrdinal"
@@ -96,11 +100,13 @@
                         <ComboBox
                             Grid.Row="2"
                             Grid.Column="2"
+                            Classes="compact"
                             HorizontalAlignment="Stretch"
                             ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
                             SelectedItem="{Binding Settings.EditorFontSize}" />
                         <TextBlock Grid.Row="3" Text="Result grids" />
                         <AutoCompleteBox
+                            Classes="compact"
                             Grid.Row="3"
                             Grid.Column="1"
                             FilterMode="ContainsOrdinal"
@@ -111,11 +117,13 @@
                         <ComboBox
                             Grid.Row="3"
                             Grid.Column="2"
+                            Classes="compact"
                             HorizontalAlignment="Stretch"
                             ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
                             SelectedItem="{Binding Settings.GridFontSize}" />
-                        <TextBlock Grid.Row="4" Text="Navigator and Information" />
+                        <TextBlock Grid.Row="4" Text="Navigator, Information" />
                         <AutoCompleteBox
+                            Classes="compact"
                             Grid.Row="4"
                             Grid.Column="1"
                             FilterMode="ContainsOrdinal"
@@ -126,11 +134,13 @@
                         <ComboBox
                             Grid.Row="4"
                             Grid.Column="2"
+                            Classes="compact"
                             HorizontalAlignment="Stretch"
                             ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
                             SelectedItem="{Binding Settings.NavigatorFontSize}" />
-                        <TextBlock Grid.Row="5" Text="Output and History" />
+                        <TextBlock Grid.Row="5" Text="Output, History" />
                         <AutoCompleteBox
+                            Classes="compact"
                             Grid.Row="5"
                             Grid.Column="1"
                             FilterMode="ContainsOrdinal"
@@ -141,6 +151,7 @@
                         <ComboBox
                             Grid.Row="5"
                             Grid.Column="2"
+                            Classes="compact"
                             HorizontalAlignment="Stretch"
                             ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
                             SelectedItem="{Binding Settings.OutputFontSize}" />

@@ -106,6 +106,10 @@
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="6,3" />
     </Style>
+    <Style Selector="AutoCompleteBox.compact /template/ TextBox">
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Padding" Value="6,3" />
+    </Style>
     <Style Selector="ComboBox.compact">
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="6,2" />

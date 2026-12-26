@@ -96,6 +96,18 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    /// <summary>Another launch of the app asked for this one: show the main window (restored, on top, focused).</summary>
+    public static void BringToFront()
+    {
+        if (Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime { MainWindow: { } w }) return;
+        if (!w.IsVisible) w.Show();
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        // window managers often refuse a plain Activate from the background: a moment on top gets it seen
+        w.Topmost = true;
+        w.Activate();
+        w.Topmost = false;
+    }
+
     private static bool _showingError;
 
     /// <summary>
