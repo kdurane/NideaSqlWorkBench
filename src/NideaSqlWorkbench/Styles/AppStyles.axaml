@@ -7,6 +7,7 @@
         <Setter Property="Background" Value="{DynamicResource AppWindowBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AppForegroundBrush}" />
         <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
     </Style>
 
     <!--  A toolbar strip along the top of a panel or document.  -->

@@ -8,6 +8,7 @@
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     x:DataType="vm:NavigatorViewModel"
     Background="{DynamicResource AppPanelBackgroundBrush}"
+    FontFamily="{DynamicResource NavigatorFontFamily}"
     FontSize="{DynamicResource NavigatorFontSize}">
     <UserControl.Resources>
         <!--  A row: icon, name (bold for the default schema), muted detail; on hover, Workbench-style buttons on the right.  -->

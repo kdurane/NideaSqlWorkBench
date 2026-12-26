@@ -138,11 +138,11 @@
             <SolidColorBrush x:Key="EditorCurrentLineBrush" Color="#F3F7FB" />
             <SolidColorBrush x:Key="EditorSelectionBrush" Color="#ADD6FF" />
             <SolidColorBrush x:Key="EditorStatementBrush" Color="#18000000" />
-            <Color x:Key="SqlKeywordColor">#0033B3</Color>
-            <Color x:Key="SqlFunctionColor">#795E26</Color>
+            <Color x:Key="SqlKeywordColor">#1750EB</Color>
+            <Color x:Key="SqlFunctionColor">#4C7AC9</Color>
             <Color x:Key="SqlTypeColor">#267F99</Color>
             <Color x:Key="SqlStringColor">#A31515</Color>
-            <Color x:Key="SqlNumberColor">#098658</Color>
+            <Color x:Key="SqlNumberColor">#D9730D</Color>
             <Color x:Key="SqlCommentColor">#008000</Color>
             <Color x:Key="SqlVersionCommentColor">#6A8A4A</Color>
             <Color x:Key="SqlQuotedNameColor">#8B4513</Color>

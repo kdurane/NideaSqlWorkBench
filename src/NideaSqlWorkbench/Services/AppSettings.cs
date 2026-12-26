@@ -8,8 +8,15 @@ namespace NideaSqlWorkbench.Services;
 public sealed partial class AppSettings : ObservableObject
 {
     [ObservableProperty] private string _theme = "Dark";
-    [ObservableProperty] private string _editorFontFamily = "JetBrains Mono, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace";
+    public const string DefaultEditorFont = "JetBrains Mono, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace";
+    [ObservableProperty] private string _editorFontFamily = DefaultEditorFont;
     // Text size per area (Settings > Text Sizes): applied live through resources (App.ApplySettings)
+    // Font per area (Settings > Fonts); empty: the interface font (the interface's own empty: the theme's)
+    [ObservableProperty] private bool _boldKeywords = true;
+    [ObservableProperty] private string _uiFontFamily = "";
+    [ObservableProperty] private string _gridFontFamily = "";
+    [ObservableProperty] private string _navigatorFontFamily = "";
+    [ObservableProperty] private string _outputFontFamily = "";
     [ObservableProperty] private double _uiFontSize = 12.5;
     [ObservableProperty] private double _editorFontSize = 13;
     [ObservableProperty] private double _gridFontSize = 12.5;

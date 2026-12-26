@@ -154,8 +154,17 @@ public sealed partial class Shell : ObservableObject
                 doc = new ObjectEditorViewModel(conn, this, tab.Schema ?? "", type, tab.ObjectName, tab.Text, savedEdited: true);
             else
             {
-                var editor = new SqlEditorViewModel(conn, this, tab.Title, tab.Schema ?? conn.Profile.LastSchema, tab.Text);
-                editor.RestoreFrom(tab);
+                // a file tab that wasn't edited shows the file as it is now (it may have changed since); one that was
+                // edited keeps its edits, and one whose file has gone keeps the saved text, as edited
+                var text = tab.Text;
+                var restored = tab;
+                if (tab.FilePath is { } file && !tab.IsDirty)
+                {
+                    try { text = File.ReadAllText(file); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { restored = tab with { IsDirty = true }; }
+                }
+                var editor = new SqlEditorViewModel(conn, this, tab.Title, tab.Schema ?? conn.Profile.LastSchema, text);
+                editor.RestoreFrom(restored);
                 doc = editor;
                 if (tab.Title.StartsWith("Query ", StringComparison.Ordinal) && int.TryParse(tab.Title[6..], out var n))
                     _queryNumbers[conn] = Math.Max(_queryNumbers.GetValueOrDefault(conn), n);

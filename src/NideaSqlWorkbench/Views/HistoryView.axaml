@@ -26,8 +26,8 @@
         <ListBox.ItemTemplate>
             <DataTemplate x:DataType="s:HistoryEntry">
                 <Grid MinHeight="22" ColumnDefinitions="130,120,*" ToolTip.Tip="{Binding Sql}">
-                    <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="{DynamicResource OutputFontSize}" Text="{Binding TimeText}" />
-                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource OutputFontSize}" Text="{Binding Connection}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock VerticalAlignment="Center" Classes="muted" FontFamily="{DynamicResource OutputFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding TimeText}" />
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontFamily="{DynamicResource OutputFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding Connection}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Column="2" VerticalAlignment="Center" FontFamily="{DynamicResource EditorFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding OneLine}" TextTrimming="CharacterEllipsis" />
                 </Grid>
             </DataTemplate>

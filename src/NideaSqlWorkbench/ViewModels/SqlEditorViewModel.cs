@@ -596,9 +596,14 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         if (IsBusy && !await _shell.Dialogs.ConfirmAsync("Query running", "A query is still running in this tab. Stop it and close?", "Stop and close"))
             return false;
-        // on exit the auto-save keeps unsaved text, so don't ask
-        if (FilePath is not null && IsDirty && !(_shell.IsShuttingDown && _shell.Settings.RestoreTabs) &&
+        // on exit / disconnect the auto-save keeps the text for next time, so don't ask then
+        var kept = _shell.AutoSaver?.WillRestore(_connection) == true;
+        if (FilePath is not null && IsDirty && !kept &&
             !await _shell.Dialogs.ConfirmAsync("Unsaved changes", $"{Path.GetFileName(FilePath)} has unsaved changes. Close without saving?", "Close without saving"))
+            return false;
+        // an untitled tab's text exists nowhere else: closing it on its own would lose it
+        if (FilePath is null && Document.TextLength > 0 && !string.IsNullOrWhiteSpace(Document.Text) && !kept &&
+            !await _shell.Dialogs.ConfirmAsync("Close tab", $"{_baseTitle} has text that isn't saved to a file. Close it and lose the text?", "Close"))
             return false;
         if (Results.Any(r => r.HasChanges) &&
             !await _shell.Dialogs.ConfirmAsync("Unsaved edits", "A result has edits that haven't been applied. Close and lose them?", "Close"))

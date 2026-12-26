@@ -18,6 +18,9 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
     private int _validLines = 1;
     private Palette _palette = Palette.Default;
 
+    /// <summary>Keywords in bold (as Workbench shows them).</summary>
+    public bool BoldKeywords { get; set; } = true;
+
     public SqlColorizer(TextDocument document)
     {
         _document = document;
@@ -79,11 +82,14 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
             if (brush is not null)
             {
                 var italic = t.Kind is SqlTokenKind.LineComment or SqlTokenKind.BlockComment;
+                var bold = BoldKeywords && ReferenceEquals(brush, p.Keyword);
                 ChangeLinePart(offset + t.Start, offset + t.End, el =>
                 {
                     el.TextRunProperties.SetForegroundBrush(brush);
                     if (italic)
                         el.TextRunProperties.SetTypeface(new Typeface(el.TextRunProperties.Typeface.FontFamily, FontStyle.Italic));
+                    else if (bold)
+                        el.TextRunProperties.SetTypeface(new Typeface(el.TextRunProperties.Typeface.FontFamily, FontStyle.Normal, FontWeight.Bold));
                 });
             }
             if (!t.IsTrivia) previous = t;

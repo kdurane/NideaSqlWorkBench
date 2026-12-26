@@ -108,7 +108,7 @@
             <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto,Auto">
                 <TextBlock Margin="0,4,0,8" Classes="header" Text="PREVIEW" />
                 <Border Grid.Row="1" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
-                    <c:DataGridView CellFontSize="{DynamicResource GridFontSize}" Source="{Binding Preview}" />
+                    <c:DataGridView CellFontFamily="{DynamicResource GridFontFamily}" CellFontSize="{DynamicResource GridFontSize}" Source="{Binding Preview}" />
                 </Border>
                 <TextBlock Grid.Row="2" Margin="0,10,0,6" Classes="header" Text="CREATE TABLE" IsVisible="{Binding CreateNew}" />
                 <TextBox Grid.Row="3" MaxHeight="180" AcceptsReturn="True" IsReadOnly="True" FontFamily="{DynamicResource EditorFontFamily}"

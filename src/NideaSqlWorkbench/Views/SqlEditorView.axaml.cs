@@ -25,6 +25,14 @@ public partial class SqlEditorView : UserControl, ISqlEditorView
         _support = new SqlEditorSupport(Editor, () => _vm?.Completion, () => _vm?.CurrentSchema, () => _vm?.Settings.App.AutoCompletion ?? false);
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Splitter.DragCompleted += (_, _) => _resultsHeight = Split.RowDefinitions[2].Height;
+        _support.ExtraMenuItems = () => _vm is not { } vm ? [] :
+        [
+            new MenuItem { Header = "Execute Current Statement", InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Control), Command = vm.ExecuteCurrentCommand },
+            new MenuItem { Header = "Execute All or Selection", InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Control | KeyModifiers.Shift), Command = vm.ExecuteAllCommand },
+            new MenuItem { Header = "Explain Current Statement", InputGesture = new KeyGesture(Key.X, KeyModifiers.Control | KeyModifiers.Alt), Command = vm.ExplainCommand },
+            new Separator(),
+            new MenuItem { Header = "Beautify / Reformat", InputGesture = new KeyGesture(Key.B, KeyModifiers.Control), Command = vm.BeautifyCommand },
+        ];
     }
 
     protected override void OnDataContextChanged(EventArgs e)

@@ -41,7 +41,12 @@ public sealed class TabWorkspaceStore(string? folder = null)
         var path = PathFor(connectionId);
         if (!File.Exists(path)) return null;
         try { return JsonSerializer.Deserialize<SavedWorkspace>(File.ReadAllText(path)); }
-        catch (JsonException) { return null; }
+        catch (JsonException)
+        {
+            // unreadable (cut short?): kept aside for recovery, not overwritten by the next save
+            try { File.Move(path, path + $".bad-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true); } catch (IOException) { }
+            return null;
+        }
     }
 
     public void Save(string connectionId, SavedWorkspace workspace)

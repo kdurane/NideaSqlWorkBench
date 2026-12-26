@@ -13,6 +13,7 @@
         </Style>
         <Style Selector="Grid.row &gt; TextBlock">
             <Setter Property="FontSize" Value="{DynamicResource OutputFontSize}" />
+            <Setter Property="FontFamily" Value="{DynamicResource OutputFontFamily}" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="Margin" Value="6,0" />

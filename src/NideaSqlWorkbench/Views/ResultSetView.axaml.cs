@@ -39,7 +39,9 @@ public partial class ResultSetView : UserControl
     {
         if (Vm is not { } vm) return;
         var table = vm.Data.Table ?? "table";
-        var cols = string.Join(", ", Enumerable.Range(0, vm.ColumnCount).Select(c => SqlQuote.Identifier(vm.ColumnHeader(c))));
+        // the table's own column names (a result may show aliases)
+        var cols = string.Join(", ", Enumerable.Range(0, vm.ColumnCount).Select(c =>
+            SqlQuote.Identifier(vm.Data.Columns[c].BaseColumn is { Length: > 0 } b ? b : vm.ColumnHeader(c))));
         var rows = Grid.SelectedRows.Select(r => "(" + string.Join(", ", Enumerable.Range(0, vm.ColumnCount).Select(c => SqlQuote.Literal(vm.GetValue(r, c)))) + ")");
         await App.CopyToClipboardAsync($"INSERT INTO {SqlQuote.Identifier(table)} ({cols}) VALUES\n{string.Join(",\n", rows)};");
     }

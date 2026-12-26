@@ -15,46 +15,156 @@
         <v:WindowTitleBar DockPanel.Dock="Top" ShowCaptionButtons="False" />
         <Border Padding="16,10" DockPanel.Dock="Bottom">
             <Grid ColumnDefinitions="*,Auto">
-                <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="12" Text="Changes apply straight away." />
-                <Button Grid.Column="1" Classes="dialog accent" Click="OnClose" Content="Close" IsDefault="True" IsCancel="True" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Classes="muted"
+                    FontSize="12"
+                    Text="Changes apply straight away." />
+                <Button
+                    Grid.Column="1"
+                    Classes="dialog accent"
+                    Click="OnClose"
+                    Content="Close"
+                    IsCancel="True"
+                    IsDefault="True" />
             </Grid>
         </Border>
-        <TabControl Margin="8,0" Classes="results" TabStripPlacement="Left">
+        <TabControl
+            Margin="8,0"
+            Classes="results"
+            TabStripPlacement="Left">
             <TabItem Header="Appearance">
-                <Grid Margin="16,8" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Classes="form" VerticalAlignment="Top">
+                <Grid
+                    Margin="16,8"
+                    VerticalAlignment="Top"
+                    Classes="form"
+                    ColumnDefinitions="Auto,*"
+                    RowDefinitions="Auto">
                     <TextBlock Text="Theme" />
-                    <ComboBox Grid.Column="1" Width="160" ItemsSource="{x:Static vm:SettingsViewModel.Themes}" SelectedItem="{Binding Settings.Theme}" />
-                    <TextBlock Grid.Row="1" Text="Editor font" />
-                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding Settings.EditorFontFamily}" ToolTip.Tip="Font names, first installed one wins" />
+                    <ComboBox
+                        Grid.Column="1"
+                        Width="160"
+                        ItemsSource="{x:Static vm:SettingsViewModel.Themes}"
+                        SelectedItem="{Binding Settings.Theme}" />
                 </Grid>
             </TabItem>
-            <TabItem Header="Text Sizes">
+            <TabItem Header="Fonts">
                 <StackPanel Margin="16,8" Spacing="4">
-                    <TextBlock Classes="muted" FontSize="12" Text="Each area has its own size." TextWrapping="Wrap" />
-                    <Grid ColumnDefinitions="Auto,100" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Classes="form">
-                        <TextBlock Text="Interface (menus, toolbars, forms)" />
-                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}" SelectedItem="{Binding Settings.UiFontSize}" />
-                        <TextBlock Grid.Row="1" Text="SQL editor" />
-                        <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}" SelectedItem="{Binding Settings.EditorFontSize}" />
-                        <TextBlock Grid.Row="2" Text="Result grids" />
-                        <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}" SelectedItem="{Binding Settings.GridFontSize}" />
-                        <TextBlock Grid.Row="3" Text="Navigator and Information" />
-                        <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}" SelectedItem="{Binding Settings.NavigatorFontSize}" />
-                        <TextBlock Grid.Row="4" Text="Output and History" />
-                        <ComboBox Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}" SelectedItem="{Binding Settings.OutputFontSize}" />
+                    <TextBlock
+                        Classes="muted"
+                        FontSize="12"
+                        Text="Each area has its own font and size. Leave a font empty to use the interface font. A list of names separated by commas uses the first one installed."
+                        TextWrapping="Wrap" />
+                    <Grid
+                        Classes="form"
+                        ColumnDefinitions="Auto,260,90"
+                        ColumnSpacing="8"
+                        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Classes="muted" Text="Area" />
+                        <TextBlock
+                            Grid.Column="1"
+                            Classes="muted"
+                            Text="Font" />
+                        <TextBlock
+                            Grid.Column="2"
+                            Classes="muted"
+                            Text="Size" />
+                        <TextBlock Grid.Row="1" Text="Interface (menus, toolbars, forms)" />
+                        <AutoCompleteBox
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            FilterMode="ContainsOrdinal"
+                            ItemsSource="{x:Static vm:SettingsViewModel.InstalledFonts}"
+                            MinimumPrefixLength="0"
+                            PlaceholderText="(theme font)"
+                            Text="{Binding Settings.UiFontFamily}" />
+                        <ComboBox
+                            Grid.Row="1"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
+                            SelectedItem="{Binding Settings.UiFontSize}" />
+                        <TextBlock Grid.Row="2" Text="SQL editors" />
+                        <AutoCompleteBox
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            FilterMode="ContainsOrdinal"
+                            ItemsSource="{x:Static vm:SettingsViewModel.InstalledFonts}"
+                            MinimumPrefixLength="0"
+                            PlaceholderText="(monospace)"
+                            Text="{Binding Settings.EditorFontFamily}" />
+                        <ComboBox
+                            Grid.Row="2"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
+                            SelectedItem="{Binding Settings.EditorFontSize}" />
+                        <TextBlock Grid.Row="3" Text="Result grids" />
+                        <AutoCompleteBox
+                            Grid.Row="3"
+                            Grid.Column="1"
+                            FilterMode="ContainsOrdinal"
+                            ItemsSource="{x:Static vm:SettingsViewModel.InstalledFonts}"
+                            MinimumPrefixLength="0"
+                            PlaceholderText="(interface font)"
+                            Text="{Binding Settings.GridFontFamily}" />
+                        <ComboBox
+                            Grid.Row="3"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
+                            SelectedItem="{Binding Settings.GridFontSize}" />
+                        <TextBlock Grid.Row="4" Text="Navigator and Information" />
+                        <AutoCompleteBox
+                            Grid.Row="4"
+                            Grid.Column="1"
+                            FilterMode="ContainsOrdinal"
+                            ItemsSource="{x:Static vm:SettingsViewModel.InstalledFonts}"
+                            MinimumPrefixLength="0"
+                            PlaceholderText="(interface font)"
+                            Text="{Binding Settings.NavigatorFontFamily}" />
+                        <ComboBox
+                            Grid.Row="4"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
+                            SelectedItem="{Binding Settings.NavigatorFontSize}" />
+                        <TextBlock Grid.Row="5" Text="Output and History" />
+                        <AutoCompleteBox
+                            Grid.Row="5"
+                            Grid.Column="1"
+                            FilterMode="ContainsOrdinal"
+                            ItemsSource="{x:Static vm:SettingsViewModel.InstalledFonts}"
+                            MinimumPrefixLength="0"
+                            PlaceholderText="(interface font)"
+                            Text="{Binding Settings.OutputFontFamily}" />
+                        <ComboBox
+                            Grid.Row="5"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}"
+                            SelectedItem="{Binding Settings.OutputFontSize}" />
                     </Grid>
-                    <Button Margin="0,8,0,0" Click="OnResetSizes" Content="Reset to defaults" />
+                    <Button
+                        Margin="0,8,0,0"
+                        Click="OnResetSizes"
+                        Content="Reset to defaults" />
                 </StackPanel>
             </TabItem>
             <TabItem Header="SQL Editor">
                 <StackPanel Margin="16,8" Spacing="8">
-                    <Grid ColumnDefinitions="Auto,140" Classes="form">
+                    <Grid Classes="form" ColumnDefinitions="Auto,140">
                         <TextBlock Text="Default row limit for SELECT (0 = none)" />
-                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:SettingsViewModel.RowLimits}" SelectedItem="{Binding Settings.RowLimit}" />
+                        <ComboBox
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            ItemsSource="{x:Static vm:SettingsViewModel.RowLimits}"
+                            SelectedItem="{Binding Settings.RowLimit}" />
                     </Grid>
                     <CheckBox Content="Complete names while typing (Ctrl+Space always works)" IsChecked="{Binding Settings.AutoCompletion}" />
                     <CheckBox Content="Keywords in upper case (completion, beautify)" IsChecked="{Binding Settings.UpperCaseKeywords}" />
                     <CheckBox Content="Show line numbers" IsChecked="{Binding Settings.ShowLineNumbers}" />
+                    <CheckBox Content="Keywords in bold" IsChecked="{Binding Settings.BoldKeywords}" />
                     <CheckBox Content="Continue running a script after an error" IsChecked="{Binding Settings.ContinueOnError}" />
                     <CheckBox Content="Safe updates: refuse UPDATE / DELETE without a key in WHERE (new tabs)" IsChecked="{Binding Settings.SafeUpdates}" />
                 </StackPanel>
@@ -63,9 +173,17 @@
                 <StackPanel Margin="16,8" Spacing="8">
                     <CheckBox Content="Hide system schemas (information_schema, mysql, performance_schema, sys)" IsChecked="{Binding Settings.HideSystemSchemas}" />
                     <CheckBox Content="Save open query tabs and reopen them on the next connect" IsChecked="{Binding Settings.RestoreTabs}" />
-                    <Grid ColumnDefinitions="Auto,100" Classes="form" IsEnabled="{Binding Settings.RestoreTabs}">
+                    <Grid
+                        Classes="form"
+                        ColumnDefinitions="Auto,100"
+                        IsEnabled="{Binding Settings.RestoreTabs}">
                         <TextBlock Text="Save tabs every (seconds)" />
-                        <NumericUpDown Grid.Column="1" FormatString="0" Maximum="600" Minimum="1" Value="{Binding Settings.AutoSaveSeconds}" />
+                        <NumericUpDown
+                            Grid.Column="1"
+                            FormatString="0"
+                            Maximum="600"
+                            Minimum="1"
+                            Value="{Binding Settings.AutoSaveSeconds}" />
                     </Grid>
                 </StackPanel>
             </TabItem>

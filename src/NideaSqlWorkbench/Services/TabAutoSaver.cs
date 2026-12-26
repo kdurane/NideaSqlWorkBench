@@ -59,9 +59,25 @@ public sealed class TabAutoSaver
             ActiveIndex = Math.Max(0, tabs.IndexOf(_shell.ActiveDocument!)),
             ExpandedNodes = SqlEditorViewModel.Navigator?.OpenPaths(conn) ?? [],
         };
-        try { _store.Save(conn.Profile.Id, ws); }
-        catch (IOException) { }
+        try
+        {
+            _store.Save(conn.Profile.Id, ws);
+            _failing.Remove(conn);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
+        {
+            // said once (not every few seconds), and again only after a save has worked
+            if (_failing.Add(conn)) _shell.Output.Add(conn.Name, "Auto-save tabs", "Couldn't save the open tabs: " + e.Message, OutputStatus.Warning);
+        }
     }
+
+    private readonly HashSet<ServerConnection> _failing = [];
+
+    /// <summary>
+    /// True when this connection's tabs were just saved for reopening (disconnect, exit) with tab restore on: closing
+    /// them loses nothing, so they don't ask.
+    /// </summary>
+    public bool WillRestore(ServerConnection conn) => _settings.RestoreTabs && _frozen.Contains(conn);
 
     /// <summary>Saves now and stops saving this connection (its tabs are about to close with it).</summary>
     public void SaveAndFreeze(ServerConnection conn)

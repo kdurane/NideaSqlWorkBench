@@ -209,7 +209,7 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
 
     public override async Task<bool> ConfirmCloseAsync()
     {
-        if (!IsDirty || (_shell.IsShuttingDown && _shell.Settings.RestoreTabs)) return true;
+        if (!IsDirty || _shell.AutoSaver?.WillRestore(_connection) == true) return true;
         return await _shell.Dialogs.ConfirmAsync("Unapplied changes", $"{ParsedName} has changes that haven't been applied. Close and lose them?", "Close");
     }
 }

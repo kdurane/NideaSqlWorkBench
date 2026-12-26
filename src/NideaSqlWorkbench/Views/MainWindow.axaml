@@ -28,7 +28,7 @@
         <Menu Grid.Column="1" VerticalAlignment="Center" Background="Transparent">
             <MenuItem Header="_File">
                 <MenuItem Command="{Binding HomeCommand}" Header="_Connections…" />
-                <MenuItem Command="{Binding NewQueryCommand}" Header="New _Query Tab" InputGesture="Ctrl+T" />
+                <MenuItem Command="{Binding NewQueryCommand}" Header="New _SQL Tab" InputGesture="Ctrl+T" />
                 <MenuItem Command="{Binding OpenScriptCommand}" Header="_Open SQL Script…" InputGesture="Ctrl+Shift+O" />
                 <MenuItem Command="{Binding SaveCommand}" Header="_Save Script" InputGesture="Ctrl+S" />
                 <MenuItem Command="{Binding SaveAsCommand}" Header="Save Script _As…" InputGesture="Ctrl+Shift+S" />
@@ -80,7 +80,7 @@
                     <PathIcon Data="{StaticResource Icon.Home}" />
                 </Button>
                 <Separator />
-                <Button Classes="tool" Command="{Binding NewQueryCommand}" ToolTip.Tip="New query tab (Ctrl+T)">
+                <Button Classes="tool" Command="{Binding NewQueryCommand}" ToolTip.Tip="New SQL tab for running queries (Ctrl+T); Workbench calls it both New Query Tab and New SQL Tab">
                     <PathIcon Data="{StaticResource Icon.NewQuery}" />
                 </Button>
                 <Button Classes="tool" Command="{Binding OpenScriptCommand}" ToolTip.Tip="Open SQL script">

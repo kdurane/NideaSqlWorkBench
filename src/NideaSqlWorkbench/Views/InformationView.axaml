@@ -4,6 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     x:DataType="vm:InformationViewModel"
+    FontFamily="{DynamicResource NavigatorFontFamily}"
     FontSize="{DynamicResource NavigatorFontSize}"
     Background="{DynamicResource AppPanelBackgroundBrush}">
     <DockPanel Margin="10,8">

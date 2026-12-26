@@ -20,6 +20,7 @@ public sealed class SqlEditorSupport
         [with(StringComparer.OrdinalIgnoreCase), "FROM", "JOIN", "INTO", "UPDATE", "TABLE", "USE", "CALL", "DESCRIBE", "DESC", "TRUNCATE", "WHERE", "AND", "OR", "ON", "SELECT", "BY", "SET"];
 
     private readonly TextEditor _editor;
+    private readonly Services.AppSettings? _settings = App.Services?.GetService(typeof(Services.AppSettings)) as Services.AppSettings;
     private readonly Func<CompletionEngine?> _engine;
     private readonly Func<string?> _schema;
     private readonly Func<bool> _autoComplete;
@@ -44,6 +45,78 @@ public sealed class SqlEditorSupport
         editor.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         editor.TextArea.TextView.PointerMoved += OnPointerMoved;
         editor.ActualThemeVariantChanged += (_, _) => ApplyTheme();
+        editor.TextArea.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
+        // a gap between the line numbers and the text (otherwise the text touches them)
+        editor.TextArea.LeftMargins.Add(new Avalonia.Controls.Shapes.Rectangle { Width = 8, Fill = Brushes.Transparent });
+        if (_settings is { } st)
+            st.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(Services.AppSettings.BoldKeywords) || _colorizer is null) return;
+                _colorizer.BoldKeywords = st.BoldKeywords;
+                _editor.TextArea.TextView.Redraw();
+            };
+        editor.ContextMenu = BuildContextMenu();
+    }
+
+    /// <summary>Items a view adds to the right-click menu (run, beautify...), after the editing ones.</summary>
+    public Func<IEnumerable<Control>>? ExtraMenuItems { get; set; }
+
+    /// <summary>A right click outside the selection moves the caret there (so "execute current" runs what was clicked).</summary>
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(_editor.TextArea).Properties.IsRightButtonPressed) return;
+        if (_editor.GetPositionFromPoint(e.GetPosition(_editor.TextArea.TextView)) is not { } pos) return;
+        var offset = _editor.Document.GetOffset(pos.Location);
+        var sel = _editor.TextArea.Selection;
+        if (!sel.IsEmpty && offset >= _editor.SelectionStart && offset <= _editor.SelectionStart + _editor.SelectionLength) return;
+        _editor.TextArea.ClearSelection();
+        _editor.CaretOffset = offset;
+    }
+
+    /// <summary>The editor's right-click menu: undo/redo, cut/copy/paste, select all, find, comment, then the view's items.</summary>
+    private ContextMenu BuildContextMenu()
+    {
+        var menu = new ContextMenu();
+        MenuItem Item(string header, string? gesture, Action action) =>
+            new() { Header = header, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture), Command = new Relay(action) };
+        var undo = Item("Undo", "Ctrl+Z", () => _editor.Undo());
+        var redo = Item("Redo", "Ctrl+Y", () => _editor.Redo());
+        var cut = Item("Cut", "Ctrl+X", () => _editor.Cut());
+        var copy = Item("Copy", "Ctrl+C", () => _editor.Copy());
+        var paste = Item("Paste", "Ctrl+V", () => _editor.Paste());
+        var delete = Item("Delete", "Delete", () => { if (_editor.SelectionLength > 0) _editor.SelectedText = ""; });
+        menu.Opening += (_, _) =>
+        {
+            var hasSel = _editor.SelectionLength > 0;
+            var readOnly = _editor.IsReadOnly;
+            undo.IsEnabled = _editor.CanUndo && !readOnly;
+            redo.IsEnabled = _editor.CanRedo && !readOnly;
+            cut.IsEnabled = hasSel && !readOnly;
+            copy.IsEnabled = hasSel;
+            delete.IsEnabled = hasSel && !readOnly;
+            paste.IsEnabled = !readOnly;
+            var items = new List<Control>
+            {
+                undo, redo, new Separator(), cut, copy, paste, delete, new Separator(),
+                Item("Select All", "Ctrl+A", () => _editor.SelectAll()),
+                Item("Find / Replace…", "Ctrl+F", OpenSearch),
+                Item("Comment / Uncomment Lines   (Ctrl+/)", null, ToggleComment),
+            };
+            if (ExtraMenuItems?.Invoke() is { } extra && extra.Any())
+            {
+                items.Add(new Separator());
+                items.AddRange(extra);
+            }
+            menu.ItemsSource = items;
+        };
+        return menu;
+    }
+
+    private sealed class Relay(Action action) : System.Windows.Input.ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => action();
     }
 
     public SearchPanel Search { get; }
@@ -55,7 +128,7 @@ public sealed class SqlEditorSupport
         _editor.Document = document;
         var view = _editor.TextArea.TextView;
         if (_colorizer is not null) view.LineTransformers.Remove(_colorizer);
-        _colorizer = new SqlColorizer(document);
+        _colorizer = new SqlColorizer(document) { BoldKeywords = _settings?.BoldKeywords ?? true };
         view.LineTransformers.Add(_colorizer);
         if (Errors is not null) view.BackgroundRenderers.Remove(Errors);
         Errors = new ErrorMarkerRenderer(view, document);

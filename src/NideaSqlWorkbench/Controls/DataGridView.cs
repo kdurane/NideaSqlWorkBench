@@ -22,6 +22,16 @@ public sealed class DataGridView : Grid
     public static readonly StyledProperty<IGridSource?> SourceProperty =
         AvaloniaProperty.Register<DataGridView, IGridSource?>(nameof(Source));
 
+    /// <summary>The cells' font (null: the interface font).</summary>
+    public static readonly StyledProperty<FontFamily?> CellFontFamilyProperty =
+        AvaloniaProperty.Register<DataGridView, FontFamily?>(nameof(CellFontFamily));
+
+    public FontFamily? CellFontFamily
+    {
+        get => GetValue(CellFontFamilyProperty);
+        set => SetValue(CellFontFamilyProperty, value);
+    }
+
     public static readonly StyledProperty<double> CellFontSizeProperty =
         AvaloniaProperty.Register<DataGridView, double>(nameof(CellFontSize), 12.5);
 
@@ -129,7 +139,7 @@ public sealed class DataGridView : Grid
             _canvas.Reset();
             UpdateScrollBars();
         }
-        else if (change.Property == CellFontSizeProperty)
+        else if (change.Property == CellFontSizeProperty || change.Property == CellFontFamilyProperty)
         {
             _canvas.Reset();
             UpdateScrollBars();
@@ -211,6 +221,7 @@ public sealed class DataGridView : Grid
         var value = src.GetValue(CurrentRow, CurrentColumn);
         _editor.Text = initialText ?? (value is null ? "" : src.FormatValue(value));
         _editor.FontSize = CellFontSize;
+        if (CellFontFamily is { } cff) _editor.FontFamily = cff;
         _editor.IsVisible = true;
         PlaceEditor();
         _editor.Focus();
@@ -286,7 +297,11 @@ public sealed class DataGridView : Grid
 
     // ------------------------------------------------------------------ copy
 
-    /// <summary>The selection as tab-separated text (with a header line if <paramref name="withHeaders"/>).</summary>
+    /// <summary>
+    /// The selection as tab-separated text (with a header line if <paramref name="withHeaders"/>), as spreadsheets
+    /// paste it: a value with a tab, line break or quote goes in quotes (inner quotes doubled), so it stays one cell;
+    /// blobs as their content (text, or hex), not the grid's "BLOB 1.2 KiB".
+    /// </summary>
     public string SelectionAsText(bool withHeaders = false)
     {
         var src = Source;
@@ -295,7 +310,7 @@ public sealed class DataGridView : Grid
         var sb = new StringBuilder();
         if (withHeaders)
         {
-            for (var c = c1; c <= c2; c++) { if (c > c1) sb.Append('\t'); sb.Append(src.ColumnHeader(c)); }
+            for (var c = c1; c <= c2; c++) { if (c > c1) sb.Append('\t'); sb.Append(Cell(src.ColumnHeader(c))); }
             sb.Append('\n');
         }
         for (var r = r1; r <= r2; r++)
@@ -304,12 +319,15 @@ public sealed class DataGridView : Grid
             {
                 if (c > c1) sb.Append('\t');
                 var v = src.GetValue(r, c);
-                sb.Append(v is null ? "NULL" : src.FormatValue(v));
+                sb.Append(v is null ? "NULL" : Cell(v is byte[] ? Services.ValueFormatter.FormatFull(v) : src.FormatValue(v)));
             }
             if (r < r2) sb.Append('\n');
         }
         return sb.ToString();
     }
+
+    private static string Cell(string s) =>
+        s.AsSpan().IndexOfAny('\t', '\n', '\r') >= 0 || s.StartsWith('"') ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
 
     public async Task CopyAsync(bool withHeaders = false)
     {
@@ -391,7 +409,8 @@ public sealed class DataGridView : Grid
         public void Reset()
         {
             _fontSize = _owner.CellFontSize;
-            var family = _owner.TryFindResource("ContentControlThemeFontFamily", out var f) && f is FontFamily ff ? ff : FontFamily.Default;
+            var family = _owner.CellFontFamily
+                         ?? (_owner.TryFindResource("ContentControlThemeFontFamily", out var f) && f is FontFamily ff ? ff : FontFamily.Default);
             _typeface = new Typeface(family);
             _italic = new Typeface(family, FontStyle.Italic);
             _textCache.Clear();

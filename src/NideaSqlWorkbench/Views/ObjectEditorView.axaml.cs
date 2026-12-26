@@ -16,6 +16,11 @@ public partial class ObjectEditorView : UserControl
     {
         InitializeComponent();
         _support = new SqlEditorSupport(Editor, () => _vm?.Completion, () => _vm?.Schema, () => _vm?.AutoCompletion ?? false);
+        _support.ExtraMenuItems = () => _vm is not { } vm ? [] :
+        [
+            new MenuItem { Header = "Beautify / Reformat", InputGesture = new KeyGesture(Key.B, KeyModifiers.Control), Command = vm.BeautifyCommand },
+            new MenuItem { Header = "Apply…", InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Control | KeyModifiers.Shift), Command = vm.ApplyCommand },
+        ];
         Editor.AddHandler(KeyDownEvent, (_, e) =>
         {
             var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);

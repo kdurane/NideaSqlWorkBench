@@ -184,8 +184,21 @@ public partial class App : Application
         app.Resources["GridFontSize"] = s.GridFontSize;
         app.Resources["NavigatorFontSize"] = s.NavigatorFontSize;
         app.Resources["OutputFontSize"] = s.OutputFontSize;
-        app.Resources["EditorFontFamily"] = new Avalonia.Media.FontFamily(s.EditorFontFamily);
+        app.Resources["EditorFontFamily"] = new Avalonia.Media.FontFamily(s.EditorFontFamily.Trim().Length > 0 ? s.EditorFontFamily : AppSettings.DefaultEditorFont);
+
+        // fonts: the interface font replaces the theme's (every control uses ContentControlThemeFontFamily);
+        // each area follows the interface font unless it has its own
+        _themeFont ??= app.TryFindResource("ContentControlThemeFontFamily", out var tf) && tf is Avalonia.Media.FontFamily f ? f : Avalonia.Media.FontFamily.Default;
+        var ui = s.UiFontFamily.Trim().Length > 0 ? new Avalonia.Media.FontFamily(s.UiFontFamily) : _themeFont;
+        app.Resources["ContentControlThemeFontFamily"] = ui;
+        app.Resources["UiFontFamily"] = ui;
+        Avalonia.Media.FontFamily Area(string name) => name.Trim().Length > 0 ? new Avalonia.Media.FontFamily(name) : ui;
+        app.Resources["GridFontFamily"] = Area(s.GridFontFamily);
+        app.Resources["NavigatorFontFamily"] = Area(s.NavigatorFontFamily);
+        app.Resources["OutputFontFamily"] = Area(s.OutputFontFamily);
     }
+
+    private static Avalonia.Media.FontFamily? _themeFont;
 
     public static void ApplyTheme(string theme)
     {
