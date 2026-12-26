@@ -1,0 +1,531 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using AvaloniaEdit.Document;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NideaSqlWorkbench.Core.Connections;
+using NideaSqlWorkbench.Core.Db;
+using NideaSqlWorkbench.Core.Sql;
+using NideaSqlWorkbench.Services;
+using MySqlConnector;
+
+namespace NideaSqlWorkbench.ViewModels;
+
+/// <summary>What the editor view gives the view model: caret, selection, and marking statements.</summary>
+public interface ISqlEditorView
+{
+    int CaretOffset { get; set; }
+    int SelectionStart { get; }
+    int SelectionLength { get; }
+    void Select(int start, int length);
+    void MarkError(int start, int length, string message);
+    void ClearErrors();
+    void FocusEditor();
+}
+
+/// <summary>
+/// A SQL editor tab: the script, its own connection session (so a long query here doesn't hold up other tabs),
+/// running all / the current statement / the selection, stop, explain, transactions, and the result tabs below.
+/// </summary>
+public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
+{
+    private readonly ServerConnection _connection;
+    private readonly Shell _shell;
+    private readonly Task _sessionReady;
+    private DbSession? _session;
+    private CancellationTokenSource? _runCts;
+    private readonly DispatcherTimer _elapsedTimer;
+    private readonly Stopwatch _runWatch = new();
+    private int _resultNumber;
+    private string _baseTitle;
+
+    public SqlEditorViewModel(ServerConnection connection, Shell shell, string title, string? schema, string? text)
+    {
+        _connection = connection;
+        _shell = shell;
+        _baseTitle = title;
+        Title = title;
+        Document = new TextDocument(text ?? "");
+        Document.UndoStack.ClearAll();
+        Document.TextChanged += (_, _) =>
+        {
+            IsDirty = true;
+            shell.AutoSaver?.MarkDirty(connection);
+        };
+        _isDirty = false;
+        RowLimit = shell.Settings.RowLimit;
+        ContinueOnError = shell.Settings.ContinueOnError;
+        _elapsedTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _elapsedTimer.Tick += (_, _) => Elapsed = ValueFormatter.FormatDuration(_runWatch.Elapsed);
+        _sessionReady = OpenSessionAsync(schema);
+    }
+
+    public override ServerConnection Connection => _connection;
+    public TextDocument Document { get; }
+    public ISqlEditorView? View { get; set; }
+    public ShellSettings Settings => new(_shell.Settings);
+    public Core.Completion.CompletionEngine Completion => _connection.Completion;
+
+    public ObservableCollection<ResultSetViewModel> Results { get; } = [];
+    public IReadOnlyList<string> Schemas => _connection.Schemas.SchemaNames;
+
+    public static IReadOnlyList<RowLimitOption> RowLimitOptions { get; } =
+    [
+        new(0, "Don't Limit"), new(10, "Limit to 10 rows"), new(50, "Limit to 50 rows"), new(100, "Limit to 100 rows"),
+        new(200, "Limit to 200 rows"), new(500, "Limit to 500 rows"), new(1000, "Limit to 1000 rows"),
+        new(2000, "Limit to 2000 rows"), new(5000, "Limit to 5000 rows"), new(10000, "Limit to 10000 rows"),
+        new(50000, "Limit to 50000 rows"),
+    ];
+
+    [ObservableProperty] private ResultSetViewModel? _selectedResult;
+    [ObservableProperty] private string? _currentSchema;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isConnecting = true;
+    [ObservableProperty] private string _status = "Connecting…";
+    [ObservableProperty] private string _elapsed = "";
+    [ObservableProperty] private int _rowLimit;
+    [ObservableProperty] private bool _continueOnError;
+    [ObservableProperty] private bool _autoCommit = true;
+    [ObservableProperty] private bool _wordWrap;
+    [ObservableProperty] private string? _filePath;
+    [ObservableProperty] private bool _isDirty;
+    [ObservableProperty] private bool _resultsVisible;
+
+
+    public RowLimitOption SelectedRowLimit
+    {
+        get => RowLimitOptions.FirstOrDefault(o => o.Value == RowLimit) ?? RowLimitOptions[6];
+        set
+        {
+            if (value is null) return;
+            RowLimit = value.Value;
+            _shell.Settings.RowLimit = value.Value;
+            _shell.Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    partial void OnIsDirtyChanged(bool value) => UpdateTitle();
+
+    /// <summary>What the auto-save keeps of this tab.</summary>
+    public SavedTab ToSavedTab() => new()
+    {
+        Title = _baseTitle,
+        Text = Document.Text,
+        FilePath = FilePath,
+        IsDirty = FilePath is not null && IsDirty,
+        Schema = CurrentSchema,
+        Caret = View?.CaretOffset ?? _restoredCaret,
+    };
+
+    private int _restoredCaret;
+
+    /// <summary>Puts back a tab saved by the auto-save.</summary>
+    public void RestoreFrom(SavedTab tab)
+    {
+        FilePath = tab.FilePath;
+        IsDirty = tab.IsDirty;
+        _restoredCaret = Math.Clamp(tab.Caret, 0, Document.TextLength);
+    }
+
+    /// <summary>Caret position to put the view at when it first attaches (restored tabs).</summary>
+    public int InitialCaret => _restoredCaret;
+    partial void OnFilePathChanged(string? value) => UpdateTitle();
+
+    private void UpdateTitle() => Title = (FilePath is null ? _baseTitle : Path.GetFileName(FilePath)) + (IsDirty && FilePath is not null ? " *" : "");
+
+    private async Task OpenSessionAsync(string? schema)
+    {
+        try
+        {
+            _session = await _connection.CreateSessionAsync(schema);
+            _session.SchemaChanged += s => Dispatcher.UIThread.Post(() => CurrentSchema = s);
+            CurrentSchema = _session.CurrentSchema;
+            Status = $"Connected to {_connection.Name}";
+            _shell.AutoSaver?.MarkDirty(_connection);
+            if (_shell.Settings.SafeUpdates) await _session.ExecuteAsync("SET SESSION sql_safe_updates = 1");
+        }
+        catch (Exception e)
+        {
+            Status = "Not connected: " + e.Message;
+            _shell.Output.Add(_connection.Name, "Open editor session", e.Message, OutputStatus.Error);
+        }
+        finally
+        {
+            IsConnecting = false;
+        }
+    }
+
+    private async Task<DbSession?> SessionAsync()
+    {
+        await _sessionReady;
+        return _session;
+    }
+
+    // ---------------------------------------------------------------- running
+
+    /// <summary>Runs the selection, or the whole script if nothing is selected (Ctrl+Shift+Enter).</summary>
+    [RelayCommand]
+    private Task ExecuteAll()
+    {
+        var text = Document.Text;
+        var offset = 0;
+        if (View is { SelectionLength: > 0 } v)
+        {
+            offset = v.SelectionStart;
+            text = text.Substring(v.SelectionStart, v.SelectionLength);
+        }
+        var statements = SqlScript.Split(text).Select(s => s with { Start = s.Start + offset, End = s.End + offset }).ToList();
+        return RunAsync(statements);
+    }
+
+    /// <summary>Runs the statement under the caret (Ctrl+Enter).</summary>
+    [RelayCommand]
+    private Task ExecuteCurrent()
+    {
+        if (View is { SelectionLength: > 0 }) return ExecuteAll();
+        var caret = View?.CaretOffset ?? 0;
+        var statement = SqlScript.StatementAt(Document.Text, caret);
+        if (statement is null) return Task.CompletedTask;
+        View?.Select(statement.Start, statement.End - statement.Start);
+        return RunAsync([statement]);
+    }
+
+    /// <summary>EXPLAIN for the statement under the caret: the plan table and the visual plan.</summary>
+    [RelayCommand]
+    private async Task Explain()
+    {
+        var caret = View?.CaretOffset ?? 0;
+        var statement = View is { SelectionLength: > 0 } v
+            ? new SqlStatement(Document.Text.Substring(v.SelectionStart, v.SelectionLength).Trim().TrimEnd(';'), v.SelectionStart, v.SelectionStart + v.SelectionLength, 1)
+            : SqlScript.StatementAt(Document.Text, caret);
+        if (statement is null) return;
+        if (await SessionAsync() is not { } session) return;
+        var json = await session.QueryTableAsync("EXPLAIN FORMAT=JSON " + statement.Text);
+        if (json.Error is not null)
+        {
+            _shell.Output.Add(_connection.Name, "EXPLAIN " + statement.Text, json.Error, OutputStatus.Error);
+            return;
+        }
+        var plan = json.Rows.Count > 0 ? json.Rows[0][0] as string ?? "" : "";
+        var table = await session.QueryTableAsync("EXPLAIN " + statement.Text);
+        _shell.OpenDocument(new ExplainViewModel(_connection, statement.Text, plan, table));
+    }
+
+    /// <summary>Runs SQL that isn't in the script (maintenance commands...), showing its results here.</summary>
+    public async Task RunTextAsync(string sql)
+    {
+        _shell.Activate(this);
+        await RunAsync(SqlScript.Split(sql).Select(s => s with { Start = -1, End = -1 }).ToList());
+    }
+
+    [RelayCommand]
+    private void Stop()
+    {
+        _runCts?.Cancel();
+        Status = "Stopping…";
+    }
+
+    private async Task RunAsync(IReadOnlyList<SqlStatement> statements)
+    {
+        if (statements.Count == 0 || IsBusy) return;
+        if (await SessionAsync() is not { } session)
+        {
+            await _shell.Dialogs.ShowErrorAsync("Not connected", Status);
+            return;
+        }
+
+        View?.ClearErrors();
+        IsBusy = true;
+        _runCts = new CancellationTokenSource();
+        _runWatch.Restart();
+        _elapsedTimer.Start();
+        Status = statements.Count == 1 ? "Running…" : $"Running {statements.Count} statements…";
+
+        var newResults = new List<ResultSetViewModel>();
+        var schemaBefore = session.CurrentSchema;
+        var ddl = false;
+        var errors = 0;
+        var entries = new Dictionary<int, OutputEntry>();
+
+        try
+        {
+            // one output line per statement, filled in as it finishes
+            var current = 0;
+            OutputEntry Entry(int i)
+            {
+                if (!entries.TryGetValue(i, out var e))
+                    entries[i] = e = _shell.Output.Add(_connection.Name, statements[i].Text, "Running…", OutputStatus.Running);
+                return e;
+            }
+            Entry(0);
+
+            await session.ExecuteScriptAsync(statements, RowLimit, ContinueOnError, result =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    var st = statements[result.StatementIndex];
+                    var e = Entry(result.StatementIndex);
+                    e.Message = result.Summary;
+                    e.Duration = result.HasResultSet
+                        ? $"{ValueFormatter.FormatDuration(result.Duration)} / {ValueFormatter.FormatDuration(result.FetchDuration)}"
+                        : ValueFormatter.FormatDuration(result.Duration);
+                    e.Status = result.Error is not null ? (result.Cancelled ? OutputStatus.Warning : OutputStatus.Error)
+                        : result.WarningCount > 0 ? OutputStatus.Warning : OutputStatus.Ok;
+                    if (result.Warnings.Count > 0)
+                        e.Message += " — " + string.Join("; ", result.Warnings.Take(3).Select(w => $"{w.Level} {w.Code}: {w.Message}"));
+                    if (result.Error is not null)
+                    {
+                        errors++;
+                        if (st.Start >= 0) View?.MarkError(st.Start, st.End - st.Start, result.Error);
+                    }
+                    if (result.HasResultSet)
+                        newResults.Add(new ResultSetViewModel(result, ++_resultNumber, session.CurrentSchema, ApplyChangesAsync));
+                    if (st.Verb is "CREATE" or "ALTER" or "DROP" or "RENAME" or "TRUNCATE") ddl = true;
+                    if (result.StatementIndex + 1 < statements.Count && result.StatementIndex + 1 > current)
+                    {
+                        current = result.StatementIndex + 1;
+                        Entry(current);
+                    }
+                });
+                if (result.Error is null) _shell.History.Add(_connection.Name, statements[result.StatementIndex].Text);
+            }, _runCts.Token);
+        }
+        catch (Exception e)
+        {
+            errors++;
+            _shell.Output.Add(_connection.Name, "Run", e.Message, OutputStatus.Error);
+        }
+        finally
+        {
+            _elapsedTimer.Stop();
+            Elapsed = ValueFormatter.FormatDuration(_runWatch.Elapsed);
+            IsBusy = false;
+        }
+
+        // let the posted result callbacks run first
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        foreach (var e in entries.Values.Where(e => e.Status == OutputStatus.Running))
+        {
+            e.Status = OutputStatus.Info;
+            e.Message = "Not run";
+        }
+
+        if (newResults.Count > 0)
+        {
+            // results that still have unsaved edits stay; others are replaced
+            foreach (var old in Results.Where(r => !r.HasChanges).ToList()) Results.Remove(old);
+            foreach (var r in newResults) Results.Add(r);
+            SelectedResult = newResults[0];
+            ResultsVisible = true;
+        }
+        Status = errors > 0 ? $"{errors} error(s)" : _runCts.IsCancellationRequested ? "Cancelled" : $"Done in {Elapsed}";
+        CurrentSchema = session.CurrentSchema;
+        if (ddl && session.CurrentSchema is { } s) Navigator?.RefreshSchema(_connection, s);
+        if (ddl || session.CurrentSchema != schemaBefore) _ = _connection.Schemas.RefreshSchemaListAsync();
+        if (CurrentSchema is { Length: > 0 } cs && _connection.Profile.LastSchema != cs)
+        {
+            _connection.Profile.LastSchema = cs;
+            if (_shell.Connections.Store.Find(_connection.Profile.Id) is not null) _shell.Connections.Store.AddOrUpdate(_connection.Profile);
+        }
+    }
+
+    /// <summary>Set by App: the navigator refreshes a schema after DDL.</summary>
+    public static NavigatorViewModel? Navigator { get; set; }
+
+    public async Task UseSchemaAsync(string schema)
+    {
+        if (await SessionAsync() is not { } session) return;
+        try
+        {
+            await session.UseSchemaAsync(schema);
+            CurrentSchema = session.CurrentSchema;
+            _shell.Output.Add(_connection.Name, $"USE {SqlQuote.Identifier(schema)}", "Default schema set", OutputStatus.Ok);
+        }
+        catch (Exception e)
+        {
+            _shell.Output.Add(_connection.Name, $"USE {schema}", e.Message, OutputStatus.Error);
+        }
+    }
+
+    partial void OnCurrentSchemaChanged(string? value)
+    {
+        _shell.AutoSaver?.MarkDirty(_connection);
+        if (value is { Length: > 0 } && _session is { } s && s.CurrentSchema != value && !IsBusy)
+            _ = UseSchemaAsync(value);
+    }
+
+    partial void OnAutoCommitChanged(bool value) => _ = SetAutoCommitAsync(value);
+
+    private async Task SetAutoCommitAsync(bool on)
+    {
+        if (await SessionAsync() is not { } session) return;
+        await RunSimpleAsync(session, $"SET autocommit = {(on ? 1 : 0)}");
+    }
+
+    [RelayCommand]
+    private async Task Commit()
+    {
+        if (await SessionAsync() is { } session) await RunSimpleAsync(session, "COMMIT");
+    }
+
+    [RelayCommand]
+    private async Task Rollback()
+    {
+        if (await SessionAsync() is { } session) await RunSimpleAsync(session, "ROLLBACK");
+    }
+
+    private async Task RunSimpleAsync(DbSession session, string sql)
+    {
+        try
+        {
+            await session.ExecuteAsync(sql);
+            _shell.Output.Add(_connection.Name, sql, "OK", OutputStatus.Ok);
+        }
+        catch (Exception e)
+        {
+            _shell.Output.Add(_connection.Name, sql, e.Message, OutputStatus.Error);
+        }
+    }
+
+    /// <summary>Saves a result tab's edits: shows the statements, then runs them in one transaction.</summary>
+    private async Task ApplyChangesAsync(ResultSetViewModel result)
+    {
+        var statements = result.Data.GenerateStatements();
+        if (statements.Count == 0 || await SessionAsync() is not { } session) return;
+        var script = string.Join(";\n", statements) + ";";
+        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the statements that will save your changes:", "Apply", script))
+            return;
+        var insertIds = new List<long>();
+        var entry = _shell.Output.Add(_connection.Name, $"Apply changes to {result.Data.Table}", "Running…", OutputStatus.Running);
+        try
+        {
+            await session.WithConnectionAsync(async conn =>
+            {
+                await using var tx = await conn.BeginTransactionAsync();
+                foreach (var sql in statements)
+                {
+                    await using var cmd = new MySqlCommand(sql, conn, tx);
+                    await cmd.ExecuteNonQueryAsync();
+                    if (sql.StartsWith("INSERT", StringComparison.Ordinal)) insertIds.Add(cmd.LastInsertedId);
+                }
+                await tx.CommitAsync();
+                return 0;
+            });
+            result.Data.AcceptChanges(insertIds);
+            entry.Status = OutputStatus.Ok;
+            entry.Message = $"{statements.Count} statement(s) applied";
+            foreach (var s in statements) _shell.History.Add(_connection.Name, s);
+        }
+        catch (Exception e)
+        {
+            entry.Status = OutputStatus.Error;
+            entry.Message = e.Message;
+            await _shell.Dialogs.ShowErrorAsync("Apply failed", $"Nothing was saved (the changes were rolled back).\n\n{e.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void CloseResult(ResultSetViewModel? result)
+    {
+        if (result is null) return;
+        Results.Remove(result);
+        if (Results.Count == 0) ResultsVisible = false;
+    }
+
+    [RelayCommand]
+    private void ToggleResults() => ResultsVisible = !ResultsVisible;
+
+    // ---------------------------------------------------------------- text
+
+    public void InsertAtCaret(string text)
+    {
+        var caret = Math.Clamp(View?.CaretOffset ?? Document.TextLength, 0, Document.TextLength);
+        Document.Insert(caret, text);
+        if (View is not null) View.CaretOffset = caret + text.Length;
+        _shell.Activate(this);
+        View?.FocusEditor();
+    }
+
+    [RelayCommand]
+    private void Beautify()
+    {
+        var hasSel = View is { SelectionLength: > 0 };
+        var start = hasSel ? View!.SelectionStart : 0;
+        var length = hasSel ? View!.SelectionLength : Document.TextLength;
+        var formatted = SqlFormatter.Format(Document.GetText(start, length), _shell.Settings.UpperCaseKeywords);
+        Document.Replace(start, length, formatted);
+    }
+
+    [RelayCommand]
+    private async Task OpenFile()
+    {
+        var path = await _shell.Dialogs.PickOpenFileAsync("Open SQL Script", ("SQL scripts", ["*.sql"]), ("All files", ["*"]));
+        if (path is null) return;
+        var text = await File.ReadAllTextAsync(path);
+        if (Document.TextLength == 0 && FilePath is null)
+        {
+            Document.Text = text;
+            FilePath = path;
+            IsDirty = false;
+        }
+        else
+        {
+            var editor = _shell.NewQuery(_connection, text, CurrentSchema);
+            editor.FilePath = path;
+            editor.IsDirty = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task Save()
+    {
+        if (FilePath is null)
+        {
+            await SaveAs();
+            return;
+        }
+        await File.WriteAllTextAsync(FilePath, Document.Text);
+        IsDirty = false;
+    }
+
+    [RelayCommand]
+    private async Task SaveAs()
+    {
+        var path = await _shell.Dialogs.PickSaveFileAsync("Save SQL Script", (FilePath is null ? _baseTitle : Path.GetFileName(FilePath)) + ".sql", ("SQL scripts", ["*.sql"]));
+        if (path is null) return;
+        await File.WriteAllTextAsync(path, Document.Text);
+        FilePath = path;
+        IsDirty = false;
+    }
+
+    public override async Task<bool> ConfirmCloseAsync()
+    {
+        if (IsBusy && !await _shell.Dialogs.ConfirmAsync("Query running", "A query is still running in this tab. Stop it and close?", "Stop and close"))
+            return false;
+        // on exit the auto-save keeps unsaved text, so don't ask
+        if (FilePath is not null && IsDirty && !(_shell.IsShuttingDown && _shell.Settings.RestoreTabs) &&
+            !await _shell.Dialogs.ConfirmAsync("Unsaved changes", $"{Path.GetFileName(FilePath)} has unsaved changes. Close without saving?", "Close without saving"))
+            return false;
+        if (Results.Any(r => r.HasChanges) &&
+            !await _shell.Dialogs.ConfirmAsync("Unsaved edits", "A result has edits that haven't been applied. Close and lose them?", "Close"))
+            return false;
+        return true;
+    }
+
+    public override void Closed()
+    {
+        _runCts?.Cancel();
+        _elapsedTimer.Stop();
+        if (_session is { } s) _ = _connection.CloseSessionAsync(s);
+    }
+}
+
+public sealed record RowLimitOption(int Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Editor settings the view reads.</summary>
+public sealed record ShellSettings(AppSettings App);

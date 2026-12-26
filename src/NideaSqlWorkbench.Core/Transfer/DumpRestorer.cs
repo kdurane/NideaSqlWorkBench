@@ -1,0 +1,124 @@
+using System.IO.Compression;
+using System.Text;
+using NideaSqlWorkbench.Core.Connections;
+using NideaSqlWorkbench.Core.Db;
+using NideaSqlWorkbench.Core.Sql;
+using MySqlConnector;
+
+namespace NideaSqlWorkbench.Core.Transfer;
+
+public sealed class RestoreOptions
+{
+    /// <summary>The dump files to load, in order (one file, or a dump folder's files).</summary>
+    public required IReadOnlyList<string> Files { get; init; }
+    /// <summary>Schema to load into when the dump doesn't say (and, if <see cref="ForceTargetSchema"/>, instead of what it says).</summary>
+    public string? TargetSchema { get; init; }
+    public bool ForceTargetSchema { get; init; }
+    public bool ContinueOnError { get; init; }
+}
+
+public sealed record RestoreProgress(string File, long BytesRead, long TotalBytes, long Statements, int Errors, string? LastError);
+
+/// <summary>
+/// Loads SQL dumps (ours, mysqldump's, Workbench's; plain or .gz) on its own connection, streaming the file and
+/// sending small statements in batches to cut round trips. DELIMITER blocks (routines, triggers) are honoured.
+/// </summary>
+public sealed class DumpRestorer(ConnectionProfile profile, string? password)
+{
+    private const int BatchBytes = 2 * 1024 * 1024;
+    private const int SmallStatement = 64 * 1024;
+
+    public async Task<RestoreProgress> RestoreAsync(RestoreOptions options, IProgress<RestoreProgress>? progress, Action<string>? log, CancellationToken ct)
+    {
+        var cs = ConnectionFactory.Build(profile, password, "");
+        cs.AllowLoadLocalInfile = false;
+        await using var conn = new MySqlConnection(cs.ConnectionString);
+        await conn.OpenAsync(ct);
+        await Exec(conn, "SET SESSION net_read_timeout = 600, SESSION net_write_timeout = 600", ct);
+        if (options.TargetSchema is { Length: > 0 } target)
+        {
+            await Exec(conn, $"CREATE DATABASE IF NOT EXISTS {SqlQuote.Identifier(target)}", ct);
+            await Exec(conn, $"USE {SqlQuote.Identifier(target)}", ct);
+        }
+
+        var total = options.Files.Sum(f => new FileInfo(f).Length);
+        long done = 0, statements = 0;
+        var errors = 0;
+        string? lastError = null;
+
+        foreach (var file in options.Files)
+        {
+            await using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+            var counter = new CountingStream(fs);
+            Stream s = file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new GZipStream(counter, CompressionMode.Decompress) : counter;
+            using var reader = new StreamReader(s, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1 << 16);
+
+            var batch = new StringBuilder();
+            var batchCount = 0;
+            var batchLine = 0;
+            var lastReport = 0L;
+
+            async Task Flush()
+            {
+                if (batch.Length == 0) return;
+                try
+                {
+                    await Exec(conn, batch.ToString(), ct);
+                }
+                catch (MySqlException e)
+                {
+                    errors++;
+                    lastError = $"{Path.GetFileName(file)} line {batchLine}: {e.Message}";
+                    log?.Invoke(lastError);
+                    if (!options.ContinueOnError) throw new RestoreException(lastError, e);
+                }
+                statements += batchCount;
+                batch.Clear();
+                batchCount = 0;
+            }
+
+            foreach (var st in SqlScript.ReadStatements(reader))
+            {
+                ct.ThrowIfCancellationRequested();
+                var text = st.Text;
+                if (options.ForceTargetSchema && Skip(st)) continue;
+
+                // a statement with a ';' inside (routine bodies) can't share a batch: the server would split it
+                var alone = text.Length >= SmallStatement || text.Contains(';');
+                if (alone || batch.Length + text.Length > BatchBytes) await Flush();
+                if (batch.Length == 0) batchLine = st.Line;
+                batch.Append(text).Append(";\n");
+                batchCount++;
+                if (alone) await Flush();
+
+                if (Environment.TickCount64 - lastReport > 200)
+                {
+                    progress?.Report(new RestoreProgress(file, done + counter.Count, total, statements, errors, lastError));
+                    lastReport = Environment.TickCount64;
+                }
+            }
+            await Flush();
+            done += new FileInfo(file).Length;
+            progress?.Report(new RestoreProgress(file, done, total, statements, errors, lastError));
+        }
+        return new RestoreProgress("", done, total, statements, errors, lastError);
+    }
+
+    /// <summary>With a forced target schema, the dump's own USE / CREATE DATABASE are dropped.</summary>
+    private static bool Skip(SqlStatement st)
+    {
+        if (st.Verb == "USE") return true;
+        if (st.Verb != "CREATE") return false;
+        var tokens = SqlLexer.Tokenize(st.Text).Where(t => !t.IsTrivia).Take(2).ToList();
+        return tokens.Count == 2 && tokens[1].Text(st.Text).ToUpperInvariant() is "DATABASE" or "SCHEMA";
+    }
+
+    private static async Task Exec(MySqlConnection conn, string sql, CancellationToken ct)
+    {
+        await using var cmd = new MySqlCommand(sql, conn) { CommandTimeout = 0 };
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.NextResultAsync(ct)) { }
+    }
+}
+
+public sealed class RestoreException(string message, Exception inner) : Exception(message, inner);

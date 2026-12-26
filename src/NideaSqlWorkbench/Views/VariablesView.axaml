@@ -1,0 +1,29 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.VariablesView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:VariablesViewModel">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <TabStrip SelectedIndex="{Binding TabIndex}">
+                    <TabStripItem Padding="10,2" Content="Status Variables" FontSize="12.5" MinHeight="26" />
+                    <TabStripItem Padding="10,2" Content="System Variables" FontSize="12.5" MinHeight="26" />
+                </TabStrip>
+                <Separator />
+                <TextBox Width="220" Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter variables" />
+                <Button Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh">
+                    <PathIcon Data="{StaticResource Icon.Refresh}" />
+                </Button>
+                <Button Command="{Binding SetVariableCommand}" Content="Set Value…" IsVisible="{Binding ShowSystem}" ToolTip.Tip="SET GLOBAL the selected variable" />
+                <TextBlock VerticalAlignment="Center" Classes="error" Text="{Binding Error}" />
+            </StackPanel>
+        </Border>
+        <Panel>
+            <v:ResultSetView DataContext="{Binding Status}" IsVisible="{Binding $parent[UserControl].((vm:VariablesViewModel)DataContext).ShowStatus}" ShowToolbar="False" />
+            <v:ResultSetView Name="SystemGrid" DataContext="{Binding System}" IsVisible="{Binding $parent[UserControl].((vm:VariablesViewModel)DataContext).ShowSystem}" ShowToolbar="False" />
+        </Panel>
+    </DockPanel>
+</UserControl>

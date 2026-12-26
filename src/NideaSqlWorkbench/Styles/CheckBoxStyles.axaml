@@ -1,0 +1,78 @@
+<!--
+    Check boxes everywhere: a round-cornered flat box (accent filled with a white tick when checked), with the label,
+    if any, to its right; the whole row is clickable. Same look as NideaAvalonia's CheckBoxFlatLabel.
+-->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Design.PreviewWith>
+        <Border Padding="20">
+            <StackPanel Spacing="10">
+                <CheckBox />
+                <CheckBox Content="Unchecked with label" />
+                <CheckBox Content="Checked with label" IsChecked="True" />
+                <CheckBox Content="Disabled" IsChecked="True" IsEnabled="False" />
+            </StackPanel>
+        </Border>
+    </Design.PreviewWith>
+
+    <Styles.Resources>
+        <StreamGeometry x:Key="Icon.Check">M21 7 9 19l-5.5-5.5 1.41-1.41L9 16.17 19.59 5.59z</StreamGeometry>
+    </Styles.Resources>
+
+    <Style Selector="CheckBox">
+        <Setter Property="BorderBrush" Value="{DynamicResource CheckBoxBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource GridBackgroundBrush}" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="8,0,0,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="CheckBox">
+                <Grid Background="Transparent" ColumnDefinitions="Auto,*">
+                    <Border
+                        x:Name="BackGroundBorder"
+                        Width="18"
+                        Height="18"
+                        Padding="3"
+                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="7">
+                        <Viewbox>
+                            <PathIcon x:Name="CheckMark" Data="{StaticResource Icon.Check}" Foreground="White" IsVisible="False" />
+                        </Viewbox>
+                    </Border>
+                    <ContentPresenter
+                        x:Name="PART_ContentPresenter"
+                        Grid.Column="1"
+                        Margin="{TemplateBinding Padding}"
+                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                        Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        Foreground="{TemplateBinding Foreground}"
+                        IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        TextWrapping="Wrap" />
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox:unchecked:pointerover /template/ Border#BackGroundBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+    </Style>
+    <Style Selector="CheckBox:focus-visible /template/ Border#BackGroundBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ PathIcon#CheckMark">
+        <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Border#BackGroundBorder">
+        <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+    </Style>
+    <Style Selector="CheckBox:disabled">
+        <Setter Property="Opacity" Value="0.5" />
+    </Style>
+</Styles>

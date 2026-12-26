@@ -1,0 +1,204 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Dock.Model.Core;
+using NideaSqlWorkbench.Core.Connections;
+using NideaSqlWorkbench.ViewModels;
+
+namespace NideaSqlWorkbench.Services;
+
+/// <summary>
+/// The app's hub: opens tabs (home, SQL editors, table editors, admin pages), knows the active tab and connection,
+/// and connects to servers. View models ask the shell rather than each other.
+/// </summary>
+public sealed partial class Shell : ObservableObject
+{
+    private readonly Dictionary<ServerConnection, int> _queryNumbers = [];
+
+    public Shell(DockFactory factory, ConnectionManager connections, OutputViewModel output, HistoryService history,
+        AppSettings settings, IDialogService dialogs)
+    {
+        Factory = factory;
+        Connections = connections;
+        Output = output;
+        History = history;
+        Settings = settings;
+        Dialogs = dialogs;
+        factory.ActiveDocumentChanged += d =>
+        {
+            if (d is WorkbenchDocument doc) ActiveDocument = doc;
+        };
+        factory.DocumentClosed += d =>
+        {
+            if (ActiveDocument == d) ActiveDocument = factory.AllDocuments().LastOrDefault();
+        };
+        connections.Closed += c =>
+        {
+            foreach (var doc in factory.AllDocuments().Where(d => d.Connection == c).ToList())
+                factory.CloseDockable(doc);
+        };
+    }
+
+    public DockFactory Factory { get; }
+    public ConnectionManager Connections { get; }
+    public OutputViewModel Output { get; }
+    public HistoryService History { get; }
+    public AppSettings Settings { get; }
+    public IDialogService Dialogs { get; }
+
+    /// <summary>Set by App once DI is built.</summary>
+    public TabAutoSaver AutoSaver { get; set; } = null!;
+
+    /// <summary>The app is closing: tabs don't ask about things the auto-save keeps.</summary>
+    public bool IsShuttingDown { get; set; }
+
+    /// <summary>Set by App once DI is built (the home screen needs the shell too).</summary>
+    public Func<HomeViewModel> HomeFactory { get; set; } = null!;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveConnection))]
+    private WorkbenchDocument? _activeDocument;
+
+    /// <summary>The connection of the active tab (the navigator follows it).</summary>
+    public ServerConnection? ActiveConnection => ActiveDocument?.Connection ?? _lastConnection;
+
+    private ServerConnection? _lastConnection;
+
+    partial void OnActiveDocumentChanged(WorkbenchDocument? value)
+    {
+        if (value?.Connection is { } c) _lastConnection = c;
+    }
+
+    public void OpenDocument(WorkbenchDocument doc)
+    {
+        // open next to the active tab when it's in a floating window or another document dock
+        var dock = ActiveDocument?.Owner as IDock ?? Factory.Documents;
+        if (dock is not Dock.Model.Controls.IDocumentDock) dock = Factory.Documents;
+        Factory.AddDockable(dock, doc);
+        Factory.SetActiveDockable(doc);
+        Factory.SetFocusedDockable(dock, doc);
+        ActiveDocument = doc;
+    }
+
+    public void Activate(WorkbenchDocument doc)
+    {
+        Factory.SetActiveDockable(doc);
+        if (doc.Owner is IDock owner) Factory.SetFocusedDockable(owner, doc);
+        ActiveDocument = doc;
+    }
+
+    /// <summary>The connections window, over the main window (to open another connection).</summary>
+    public async Task ShowHomeAsync()
+    {
+        var home = HomeFactory();
+        var window = new Views.StartWindow { DataContext = home, Width = 980, Height = 640 };
+        home.Connected += _ => window.Close(true);
+        await Dialogs.ShowDialogAsync<bool>(window);
+        home.Detach();
+    }
+
+    public SqlEditorViewModel NewQuery(ServerConnection conn, string? text = null, string? schema = null, string? title = null)
+    {
+        var n = _queryNumbers[conn] = _queryNumbers.GetValueOrDefault(conn) + 1;
+        var editor = new SqlEditorViewModel(conn, this, title ?? $"Query {n}", schema ?? conn.Profile.LastSchema, text);
+        OpenDocument(editor);
+        return editor;
+    }
+
+    /// <summary>Connects (asking for the password if needed) and opens a query tab, as double-clicking a tile does.</summary>
+    public async Task<ServerConnection?> ConnectAsync(ConnectionProfile profile, bool openQuery = true)
+    {
+        var entry = Output.Add(profile.Name, $"Connect to {profile.Summary}", "Connecting…", OutputStatus.Running);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var already = Connections.Open.FirstOrDefault(c => c.Profile.Id == profile.Id);
+            var conn = already ?? await Connections.ConnectAsync(profile);
+            if (conn is null)
+            {
+                entry.Status = OutputStatus.Info;
+                entry.Message = "Cancelled";
+                return null;
+            }
+            entry.Status = OutputStatus.Ok;
+            entry.Message = $"Connected: {conn.ServerVersion}";
+            entry.Duration = ValueFormatter.FormatDuration(sw.Elapsed);
+            if (openQuery)
+            {
+                var existing = Factory.AllDocuments().OfType<SqlEditorViewModel>().FirstOrDefault(d => d.Connection == conn);
+                if (existing is not null && already is not null) Activate(existing);
+                else if (!RestoreTabs(conn)) NewQuery(conn);
+            }
+            return conn;
+        }
+        catch (Exception e)
+        {
+            entry.Status = OutputStatus.Error;
+            entry.Message = e.Message;
+            entry.Duration = ValueFormatter.FormatDuration(sw.Elapsed);
+            await Dialogs.ShowErrorAsync("Cannot Connect", $"Could not connect to {profile.Name} ({profile.Summary}).\n\n{e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Reopens the tabs saved for this connection; false if there were none.</summary>
+    private bool RestoreTabs(ServerConnection conn)
+    {
+        AutoSaver.Unfreeze(conn);
+        var ws = AutoSaver.Load(conn);
+        if (ws is not null) SqlEditorViewModel.Navigator?.RestoreOpenPaths(conn, ws.ExpandedNodes);
+        if (ws is not { Tabs.Count: > 0 }) return false;
+        var opened = new List<WorkbenchDocument>();
+        foreach (var tab in ws.Tabs)
+        {
+            WorkbenchDocument doc;
+            if (tab.ObjectType is { } type)
+                doc = new ObjectEditorViewModel(conn, this, tab.Schema ?? "", type, tab.ObjectName, tab.Text, savedEdited: true);
+            else
+            {
+                var editor = new SqlEditorViewModel(conn, this, tab.Title, tab.Schema ?? conn.Profile.LastSchema, tab.Text);
+                editor.RestoreFrom(tab);
+                doc = editor;
+                if (tab.Title.StartsWith("Query ", StringComparison.Ordinal) && int.TryParse(tab.Title[6..], out var n))
+                    _queryNumbers[conn] = Math.Max(_queryNumbers.GetValueOrDefault(conn), n);
+            }
+            OpenDocument(doc);
+            opened.Add(doc);
+        }
+        Activate(opened[Math.Clamp(ws.ActiveIndex, 0, opened.Count - 1)]);
+        Output.Add(conn.Name, "Restore tabs", $"{opened.Count} tab(s) reopened", OutputStatus.Info);
+        return true;
+    }
+
+    public async Task DisconnectAsync(ServerConnection conn)
+    {
+        AutoSaver.SaveAndFreeze(conn);
+        var docs = Factory.AllDocuments().Where(d => d.Connection == conn).ToList();
+        foreach (var d in docs)
+            if (!await d.ConfirmCloseAsync())
+            {
+                AutoSaver.Unfreeze(conn);
+                return;
+            }
+        await Connections.CloseAsync(conn);
+        Output.Add(conn.Name, "Disconnect", "Closed", OutputStatus.Info);
+    }
+
+    /// <summary>The SQL editor to send text to: the active one for this connection, or a new one.</summary>
+    public SqlEditorViewModel EditorFor(ServerConnection conn)
+    {
+        if (ActiveDocument is SqlEditorViewModel e && e.Connection == conn) return e;
+        return Factory.AllDocuments().OfType<SqlEditorViewModel>().LastOrDefault(d => d.Connection == conn) ?? NewQuery(conn);
+    }
+
+    public T OpenOrActivate<T>(Func<T, bool> match, Func<T> create) where T : WorkbenchDocument
+    {
+        var existing = Factory.AllDocuments().OfType<T>().FirstOrDefault(match);
+        if (existing is not null)
+        {
+            Activate(existing);
+            return existing;
+        }
+        var doc = create();
+        OpenDocument(doc);
+        return doc;
+    }
+}

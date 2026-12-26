@@ -1,0 +1,76 @@
+using System.Globalization;
+using System.Text;
+
+namespace NideaSqlWorkbench.Core.Sql;
+
+/// <summary>Quoting names and values for generated SQL.</summary>
+public static class SqlQuote
+{
+    public static string Identifier(string name) => "`" + name.Replace("`", "``") + "`";
+
+    public static string Qualified(string schema, string name) =>
+        string.IsNullOrEmpty(schema) ? Identifier(name) : Identifier(schema) + "." + Identifier(name);
+
+    /// <summary>Quotes a name only if it needs it (reserved word, odd characters), for readable generated SQL.</summary>
+    public static string IdentifierIfNeeded(string name)
+    {
+        if (name.Length == 0) return "``";
+        var plain = name.All(SqlLexer.IsWordChar) && !name.All(char.IsAsciiDigit) && !SqlKeywords.Reserved.Contains(name);
+        return plain ? name : Identifier(name);
+    }
+
+    public static string String(string value)
+    {
+        var sb = new StringBuilder(value.Length + 2);
+        sb.Append('\'');
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '\'': sb.Append("\\'"); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\0': sb.Append("\\0"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\x1a': sb.Append("\\Z"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        sb.Append('\'');
+        return sb.ToString();
+    }
+
+    /// <summary>A value as a SQL literal (as a dump writes it).</summary>
+    public static string Literal(object? value) => value switch
+    {
+        null or DBNull => "NULL",
+        bool b => b ? "1" : "0",
+        byte[] bytes => bytes.Length == 0 ? "''" : "0x" + Convert.ToHexString(bytes),
+        string s => String(s),
+        DateTime d => "'" + FormatDateTime(d) + "'",
+        DateTimeOffset d => "'" + FormatDateTime(d.UtcDateTime) + "'",
+        DateOnly d => "'" + d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "'",
+        TimeSpan t => "'" + FormatTime(t) + "'",
+        TimeOnly t => "'" + t.ToString("HH:mm:ss.FFFFFF", CultureInfo.InvariantCulture).TrimEnd('.') + "'",
+        float f => f.ToString("R", CultureInfo.InvariantCulture),
+        double d => d.ToString("R", CultureInfo.InvariantCulture),
+        decimal m => m.ToString(CultureInfo.InvariantCulture),
+        Guid g => "'" + g + "'",
+        IFormattable f when IsInteger(value) => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => String(Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""),
+    };
+
+    private static bool IsInteger(object v) => v is sbyte or byte or short or ushort or int or uint or long or ulong;
+
+    public static string FormatDateTime(DateTime d) =>
+        d.ToString(d.Ticks % TimeSpan.TicksPerSecond == 0 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture);
+
+    public static string FormatTime(TimeSpan t)
+    {
+        var neg = t < TimeSpan.Zero;
+        if (neg) t = -t;
+        var s = $"{(neg ? "-" : "")}{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}";
+        var frac = t.Ticks % TimeSpan.TicksPerSecond;
+        return frac == 0 ? s : s + "." + (frac / 10).ToString("000000", CultureInfo.InvariantCulture);
+    }
+}

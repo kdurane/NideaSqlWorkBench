@@ -1,0 +1,115 @@
+namespace NideaSqlWorkbench.Core.Sql;
+
+/// <summary>
+/// The object editor's DDL (views, procedures, functions, triggers, events): what's shown — the plain CREATE statement,
+/// laid out, without the schema in front of names — and what Apply runs to put the edited version in place.
+/// </summary>
+public static class ObjectScript
+{
+    public static readonly string[] Types = ["VIEW", "PROCEDURE", "FUNCTION", "TRIGGER", "EVENT"];
+
+    /// <summary>SHOW CREATE output → the DDL the editor shows.</summary>
+    public static string ForDisplay(string create, string type, string schema)
+    {
+        var sql = SqlNames.StripSchema(create.Trim().TrimEnd(';'), schema);
+        return Layout(sql, type);
+    }
+
+    /// <summary>
+    /// Views come back from the server as one line: header options one per line, the SELECT laid out under it.
+    /// Routines, triggers and events keep the text they were written with, unless that's one line too: then the body
+    /// (from its first BEGIN) gets a block layout.
+    /// </summary>
+    public static string Layout(string create, string type)
+    {
+        if (type == "VIEW")
+        {
+            var tokens = SqlLexer.Tokenize(create).Where(t => !t.IsTrivia).ToList();
+            var viewAt = tokens.FindIndex(t => t.Kind == SqlTokenKind.Word && t.Text(create).Equals("VIEW", StringComparison.OrdinalIgnoreCase));
+            var asAt = viewAt < 0 ? -1 : tokens.FindIndex(viewAt, t => t.Kind == SqlTokenKind.Word && t.Text(create).Equals("AS", StringComparison.OrdinalIgnoreCase));
+            if (viewAt < 0 || asAt < 0) return SqlFormatter.Format(create);
+            // CREATE [OR REPLACE] / ALGORITHM = x / DEFINER = y / SQL SECURITY z / VIEW `v` AS / select…
+            var head = new List<string>();
+            var i = 0;
+            var first = new List<string>();
+            while (i < viewAt && (first.Count == 0 || tokens[i].Text(create).ToUpperInvariant() is "OR" or "REPLACE"))
+                first.Add(tokens[i++].Text(create).ToUpperInvariant());
+            head.Add(string.Join(' ', first));
+            while (i < viewAt)
+            {
+                // one option: from its keyword to the next option keyword, as written, with "a=b" spaced as "a = b"
+                var startTok = i;
+                var word = tokens[i].Text(create).ToUpperInvariant();
+                i++;
+                if (word == "SQL") i = Math.Min(viewAt, i + 2);   // SQL SECURITY DEFINER|INVOKER
+                while (i < viewAt && tokens[i].Text(create).ToUpperInvariant() is not ("ALGORITHM" or "DEFINER" or "SQL")) i++;
+                var text = create[tokens[startTok].Start..tokens[i - 1].End].Trim();
+                var eq = text.IndexOf('=');
+                if (eq > 0) text = text[..eq].TrimEnd().ToUpperInvariant() + " = " + text[(eq + 1)..].TrimStart();
+                else text = text.ToUpperInvariant();
+                head.Add("    " + text);
+            }
+            var viewLine = create[tokens[viewAt].Start..tokens[asAt].End];
+            var select = SqlFormatter.Format(create[tokens[asAt].End..].Trim());
+            var body = string.Join('\n', select.Split('\n').Select(l => "    " + l));
+            return string.Join('\n', head) + "\n" + viewLine.Replace("view", "VIEW").Replace(" as", " AS") + "\n" + body;
+        }
+        if (create.Contains('\n')) return create;
+        var begin = SqlLexer.Tokenize(create).FirstOrDefault(t => t.Kind == SqlTokenKind.Word && t.Text(create).Equals("BEGIN", StringComparison.OrdinalIgnoreCase));
+        if (begin.Length == 0) return create;
+        return create[..begin.Start].TrimEnd() + "\n" + RoutineFormatter.Format(create[begin.Start..]);
+    }
+
+    /// <summary>The object's name as the DDL has it now (after VIEW / PROCEDURE…, skipping IF NOT EXISTS), or null.</summary>
+    public static string? ParseName(string ddl, string type)
+    {
+        var tokens = SqlLexer.Tokenize(ddl).Where(t => !t.IsTrivia).ToList();
+        var at = tokens.FindIndex(t => t.Kind == SqlTokenKind.Word && t.Text(ddl).Equals(type, StringComparison.OrdinalIgnoreCase));
+        if (at < 0) return null;
+        var i = at + 1;
+        while (i < tokens.Count && tokens[i].Kind == SqlTokenKind.Word && tokens[i].Text(ddl).ToUpperInvariant() is "IF" or "NOT" or "EXISTS") i++;
+        if (i >= tokens.Count || tokens[i].Kind is not (SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier)) return null;
+        var name = Unquote(tokens[i].Text(ddl));
+        if (i + 2 < tokens.Count && tokens[i + 1].Kind == SqlTokenKind.Dot) name = Unquote(tokens[i + 2].Text(ddl));   // schema.name
+        return name;
+    }
+
+    private static string Unquote(string s) => s.Length >= 2 && s[0] == '`' ? s[1..^1].Replace("``", "`") : s;
+
+    /// <summary>
+    /// The statements that put the edited DDL in place (run with <paramref name="schema"/> as the default schema):
+    /// CREATE OR REPLACE where the server has it, else DROP IF EXISTS + CREATE; a rename also drops the old name.
+    /// </summary>
+    public static List<string> ForApply(string ddl, string type, string? originalName, bool mariaDb)
+    {
+        ddl = ddl.Trim().TrimEnd(';').Trim();
+        var name = ParseName(ddl, type) ?? originalName ?? "";
+        var list = new List<string>();
+        if (originalName is not null && !originalName.Equals(name, StringComparison.Ordinal))
+            list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(originalName)}");
+        var canReplace = (mariaDb || type == "VIEW") && type != "EVENT" || mariaDb;
+        if (canReplace)
+        {
+            if (!ddl.StartsWith("CREATE OR REPLACE", StringComparison.OrdinalIgnoreCase) && ddl.StartsWith("CREATE", StringComparison.OrdinalIgnoreCase))
+                ddl = "CREATE OR REPLACE" + ddl[6..];
+        }
+        else if (originalName is not null && originalName.Equals(name, StringComparison.Ordinal))
+            list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(name)}");
+        list.Add(ddl);
+        return list;
+    }
+
+    /// <summary>The statements as a script to show for review (DELIMITER around bodies with ';').</summary>
+    public static string AsScript(IEnumerable<string> statements, string schema) =>
+        $"USE {SqlQuote.Identifier(schema)};\n" + string.Join("\n", statements.Select(s => s.Contains(';') ? $"DELIMITER $$\n{s}$$\nDELIMITER ;" : s + ";"));
+
+    /// <summary>A new object's starting DDL.</summary>
+    public static string Template(string type, string name) => type switch
+    {
+        "VIEW" => $"CREATE VIEW {SqlQuote.Identifier(name)} AS\n    SELECT 1",
+        "PROCEDURE" => $"CREATE PROCEDURE {SqlQuote.Identifier(name)}()\nBEGIN\n\nEND",
+        "FUNCTION" => $"CREATE FUNCTION {SqlQuote.Identifier(name)}() RETURNS INT\nDETERMINISTIC\nBEGIN\n    RETURN 1;\nEND",
+        "TRIGGER" => $"CREATE TRIGGER {SqlQuote.Identifier(name)} BEFORE INSERT ON `table_name` FOR EACH ROW\nBEGIN\n\nEND",
+        _ => $"CREATE EVENT {SqlQuote.Identifier(name)} ON SCHEDULE EVERY 1 DAY\nDO\nBEGIN\n\nEND",
+    };
+}

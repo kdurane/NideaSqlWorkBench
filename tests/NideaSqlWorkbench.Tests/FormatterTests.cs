@@ -1,0 +1,140 @@
+using NideaSqlWorkbench.Core.Sql;
+
+namespace NideaSqlWorkbench.Tests;
+
+public class FormatterTests
+{
+    [Fact]
+    public void FormatsSelect()
+    {
+        var f = SqlFormatter.Format("select a, b.c, count(*) from t join u on u.id = t.uid and u.x = 1 where a > 1 and b between 1 and 2 group by a order by b desc limit 10;");
+        Assert.Equal("""
+            SELECT
+                a,
+                b.c,
+                COUNT(*)
+            FROM t
+            JOIN u
+                ON u.id = t.uid
+                AND u.x = 1
+            WHERE a > 1
+                AND b BETWEEN 1 AND 2
+            GROUP BY a
+            ORDER BY b DESC
+            LIMIT 10;
+            """, f);
+    }
+
+    [Fact]
+    public void IndentsSubquery()
+    {
+        var f = SqlFormatter.Format("select * from (select id from t where x = 'a b') s");
+        Assert.Equal("""
+            SELECT *
+            FROM (
+                SELECT id
+                FROM t
+                WHERE x = 'a b'
+            ) s
+            """, f);
+    }
+
+    [Fact]
+    public void InsertValues()
+    {
+        var f = SqlFormatter.Format("insert into t (a, b) values (1, 'x')");
+        Assert.Equal("INSERT INTO t (a, b)\nVALUES (1, 'x')", f);
+    }
+
+    [Fact]
+    public void KeepsComments()
+    {
+        var f = SqlFormatter.Format("select 1 -- one\n, 2");
+        Assert.Contains("-- one", f);
+    }
+}
+
+public class ObjectScriptTests
+{
+    [Fact]
+    public void ViewDisplayLikeWorkbench()
+    {
+        var d = ObjectScript.ForDisplay("CREATE ALGORITHM=UNDEFINED DEFINER=`SYSUSER`@`%` SQL SECURITY DEFINER VIEW `shop`.`v` AS select `a`.`x` AS `x`,`a`.`y` AS `y` from `shop`.`t` `a`", "VIEW", "shop");
+        Assert.Equal("""
+            CREATE
+                ALGORITHM = UNDEFINED
+                DEFINER = `SYSUSER`@`%`
+                SQL SECURITY DEFINER
+            VIEW `v` AS
+                SELECT
+                    `a`.`x` AS `x`,
+                    `a`.`y` AS `y`
+                FROM `t` `a`
+            """, d);
+        Assert.Equal("v", ObjectScript.ParseName(d, "VIEW"));
+    }
+
+    [Fact]
+    public void ApplyUsesOrReplaceOnMariaDb()
+    {
+        var s = ObjectScript.ForApply("CREATE DEFINER=`root`@`%` PROCEDURE `p`()\nBEGIN SELECT 1; END", "PROCEDURE", "p", mariaDb: true);
+        Assert.Equal(["CREATE OR REPLACE DEFINER=`root`@`%` PROCEDURE `p`()\nBEGIN SELECT 1; END"], s);
+    }
+
+    [Fact]
+    public void ApplyRenameDropsOld()
+    {
+        var s = ObjectScript.ForApply("CREATE VIEW `v2` AS SELECT 1", "VIEW", "v1", mariaDb: true);
+        Assert.Equal(["DROP VIEW IF EXISTS `v1`", "CREATE OR REPLACE VIEW `v2` AS SELECT 1"], s);
+    }
+
+    [Fact]
+    public void ApplyOnMySqlDropsRoutineFirst()
+    {
+        var s = ObjectScript.ForApply("CREATE PROCEDURE `p`() SELECT 1", "PROCEDURE", "p", mariaDb: false);
+        Assert.Equal(["DROP PROCEDURE IF EXISTS `p`", "CREATE PROCEDURE `p`() SELECT 1"], s);
+    }
+}
+
+public class RoutineLayoutTests
+{
+    [Fact]
+    public void LaysOutOneLineProcedure()
+    {
+        var create = "CREATE DEFINER=`root`@`%` PROCEDURE `p`(IN x INT) BEGIN DECLARE n INT DEFAULT 0; IF x > 1 THEN UPDATE t SET a = 1 WHERE id = x; ELSEIF x = 0 THEN SET n = 2; ELSE SELECT 1; END IF; WHILE n < 3 DO SET n = n + 1; END WHILE; END";
+        var s = ObjectScript.Layout(create, "PROCEDURE");
+        Assert.Equal("""
+            CREATE DEFINER=`root`@`%` PROCEDURE `p`(IN x INT)
+            BEGIN
+                DECLARE n INT DEFAULT 0;
+                IF x > 1 THEN
+                    UPDATE t
+                    SET a = 1
+                    WHERE id = x;
+                ELSEIF x = 0 THEN
+                    SET n = 2;
+                ELSE
+                    SELECT 1;
+                END IF;
+                WHILE n < 3 DO
+                    SET n = n + 1;
+                END WHILE;
+            END
+            """, s);
+    }
+
+    [Fact]
+    public void KeepsWrittenLayout()
+    {
+        var create = "CREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND";
+        Assert.Equal(create, ObjectScript.Layout(create, "PROCEDURE"));
+    }
+
+    [Fact]
+    public void LaysOutView()
+    {
+        var s = ObjectScript.Layout("CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v` AS select `o`.`id` AS `id`,`c`.`name` AS `name` from (`orders` `o` join `customers` `c` on(`c`.`id` = `o`.`customer_id`)) where `o`.`total` > 0", "VIEW");
+        Assert.Contains("VIEW `v` AS\n    SELECT\n        `o`.`id` AS `id`,", s);
+        Assert.Contains("\n    WHERE `o`.`total` > 0", s);
+    }
+}

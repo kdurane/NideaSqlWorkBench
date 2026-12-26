@@ -1,0 +1,103 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.TableInspectorView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sch="using:NideaSqlWorkbench.Core.Schema"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:TableInspectorViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Width="18" Height="18" Margin="4,0" Data="{StaticResource Icon.Table}" Foreground="{DynamicResource IconTableBrush}" />
+                <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Text="{Binding Table}" />
+                <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Schema, StringFormat='in {0}'}" />
+                <Separator />
+                <Button Classes="tool" Command="{Binding LoadCommand}" ToolTip.Tip="Refresh">
+                    <PathIcon Data="{StaticResource Icon.Refresh}" />
+                </Button>
+                <Button Classes="tool" Command="{Binding AnalyzeCommand}" Content="Analyze" ToolTip.Tip="ANALYZE TABLE" />
+                <Button Classes="tool" Command="{Binding OptimizeCommand}" Content="Optimize" ToolTip.Tip="OPTIMIZE TABLE" />
+                <Button Classes="tool" Command="{Binding CheckCommand}" Content="Check" ToolTip.Tip="CHECK TABLE" />
+                <TextBlock VerticalAlignment="Center" Classes="error" Text="{Binding Error}" />
+            </StackPanel>
+        </Border>
+        <TabControl Classes="results">
+            <TabItem Header="Info">
+                <ScrollViewer>
+                    <ItemsControl Margin="14,10" ItemsSource="{Binding Info}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:InfoLine">
+                                <Grid Margin="0,2" ColumnDefinitions="180,*">
+                                    <TextBlock Classes="muted" Text="{Binding Label}" />
+                                    <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Columns">
+                <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding Columns}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Width="Auto" x:DataType="sch:ColumnInfo" Binding="{Binding Ordinal}" Header="#" />
+                        <DataGridTextColumn Width="180" x:DataType="sch:ColumnInfo" Binding="{Binding Name}" Header="Name" />
+                        <DataGridTextColumn Width="160" x:DataType="sch:ColumnInfo" Binding="{Binding ColumnType}" Header="Type" />
+                        <DataGridCheckBoxColumn Width="70" x:DataType="sch:ColumnInfo" Binding="{Binding Nullable}" Header="Nullable" />
+                        <DataGridTextColumn Width="60" x:DataType="sch:ColumnInfo" Binding="{Binding Key}" Header="Key" />
+                        <DataGridTextColumn Width="140" x:DataType="sch:ColumnInfo" Binding="{Binding Default}" Header="Default" />
+                        <DataGridTextColumn Width="160" x:DataType="sch:ColumnInfo" Binding="{Binding Extra}" Header="Extra" />
+                        <DataGridTextColumn Width="140" x:DataType="sch:ColumnInfo" Binding="{Binding Collation}" Header="Collation" />
+                        <DataGridTextColumn Width="*" x:DataType="sch:ColumnInfo" Binding="{Binding Comment}" Header="Comment" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Indexes">
+                <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding Indexes}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Width="200" x:DataType="sch:IndexInfo" Binding="{Binding Name}" Header="Name" />
+                        <DataGridCheckBoxColumn Width="70" x:DataType="sch:IndexInfo" Binding="{Binding Unique}" Header="Unique" />
+                        <DataGridTextColumn Width="100" x:DataType="sch:IndexInfo" Binding="{Binding Type}" Header="Type" />
+                        <DataGridTemplateColumn Width="*" Header="Columns">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="sch:IndexInfo">
+                                    <ItemsControl Margin="6,0" VerticalAlignment="Center" ItemsSource="{Binding Columns}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Width="200" x:DataType="sch:IndexInfo" Binding="{Binding Comment}" Header="Comment" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Foreign Keys">
+                <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding ForeignKeys}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Width="200" x:DataType="sch:ForeignKeyInfo" Binding="{Binding Name}" Header="Name" />
+                        <DataGridTextColumn Width="160" x:DataType="sch:ForeignKeyInfo" Binding="{Binding RefTable}" Header="Referenced Table" />
+                        <DataGridTextColumn Width="110" x:DataType="sch:ForeignKeyInfo" Binding="{Binding OnUpdate}" Header="On Update" />
+                        <DataGridTextColumn Width="110" x:DataType="sch:ForeignKeyInfo" Binding="{Binding OnDelete}" Header="On Delete" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Triggers">
+                <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding Triggers}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Width="200" x:DataType="sch:TriggerInfo" Binding="{Binding Name}" Header="Name" />
+                        <DataGridTextColumn Width="90" x:DataType="sch:TriggerInfo" Binding="{Binding Timing}" Header="Timing" />
+                        <DataGridTextColumn Width="90" x:DataType="sch:TriggerInfo" Binding="{Binding Event}" Header="Event" />
+                        <DataGridTextColumn Width="*" x:DataType="sch:TriggerInfo" Binding="{Binding Statement}" Header="Statement" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="DDL">
+                <TextBox Margin="0" AcceptsReturn="True" BorderThickness="0" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True" Text="{Binding CreateStatement}" VerticalContentAlignment="Top" />
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</UserControl>

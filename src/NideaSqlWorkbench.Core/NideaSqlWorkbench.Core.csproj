@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Everything that isn't UI: connections, the SQL lexer/completion/formatter, schema reading, admin queries, dump/import. -->
+    <ItemGroup>
+        <PackageReference Include="MySqlConnector" Version="3.1.0" />
+        <PackageReference Include="ClosedXML" Version="0.105.1" />
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="NideaSqlWorkbench.Tests" />
+    </ItemGroup>
+</Project>

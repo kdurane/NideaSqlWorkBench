@@ -1,0 +1,99 @@
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NideaSqlWorkbench.Services;
+
+namespace NideaSqlWorkbench.ViewModels;
+
+/// <summary>Client Connections: the server's process list, refreshed on a timer, with Kill Connection / Kill Query.</summary>
+public sealed partial class ClientConnectionsViewModel : AdminPageViewModel
+{
+    private readonly DispatcherTimer _timer;
+    private bool _busy;
+
+    public ClientConnectionsViewModel(ServerConnection connection, Shell shell) : base(connection, shell, "Client Connections")
+    {
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(RefreshSeconds) };
+        _timer.Tick += async (_, _) => await Refresh();
+        _ = Refresh();
+        _timer.Start();
+    }
+
+    public static int[] RefreshOptions { get; } = [0, 1, 2, 5, 10, 30];
+
+    [ObservableProperty] private ResultSetViewModel? _grid;
+    [ObservableProperty] private bool _hideSleeping;
+    [ObservableProperty] private bool _hideSystem = true;
+    [ObservableProperty] private int _refreshSeconds = 2;
+    [ObservableProperty] private string _summary = "";
+    [ObservableProperty] private string _error = "";
+
+    /// <summary>The selected row's connection id (the view sets it from the grid).</summary>
+    public long? SelectedId { get; set; }
+
+    partial void OnRefreshSecondsChanged(int value)
+    {
+        _timer.Stop();
+        if (value > 0)
+        {
+            _timer.Interval = TimeSpan.FromSeconds(value);
+            _timer.Start();
+        }
+    }
+
+    partial void OnHideSleepingChanged(bool value) => _ = Refresh();
+    partial void OnHideSystemChanged(bool value) => _ = Refresh();
+
+    [RelayCommand]
+    private async Task Refresh()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var where = new List<string>();
+            if (HideSleeping) where.Add("COMMAND <> 'Sleep'");
+            if (HideSystem) where.Add("USER NOT IN ('system user', 'event_scheduler') AND COMMAND <> 'Daemon'");
+            var sql = "SELECT ID AS Id, USER AS User, HOST AS Host, DB AS DB, COMMAND AS Command, TIME AS Time, STATE AS State, " +
+                      "INFO AS Info, ROUND(TIME_MS) AS `Time (ms)`, MEMORY_USED AS `Memory`, ROWS_EXAMINED AS `Rows Examined` " +
+                      "FROM information_schema.PROCESSLIST" + (where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "") + " ORDER BY ID";
+            var result = await Conn.Meta.QueryTableAsync(sql);
+            if (result.Error is not null)
+            {
+                // MySQL has no TIME_MS / MEMORY_USED
+                result = await Conn.Meta.QueryTableAsync("SELECT ID AS Id, USER AS User, HOST AS Host, DB AS DB, COMMAND AS Command, TIME AS Time, STATE AS State, INFO AS Info FROM information_schema.PROCESSLIST ORDER BY ID");
+            }
+            if (result.Error is not null) { Error = result.Error; return; }
+            Grid = new ResultSetViewModel(result, 1, null, _ => Task.CompletedTask);
+            var threads = await Conn.Meta.QueryAsync("SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Threads_running','Threads_cached','Max_used_connections','Aborted_connects')");
+            Summary = string.Join("   ", threads.Select(r => $"{((string)r[0]!).Replace('_', ' ')}: {r[1]}"));
+            Error = "";
+        }
+        catch (Exception e) { Error = e.Message; }
+        finally { _busy = false; }
+    }
+
+    [RelayCommand]
+    private Task KillConnection() => Kill("KILL CONNECTION");
+
+    [RelayCommand]
+    private Task KillQuery() => Kill("KILL QUERY");
+
+    private async Task Kill(string verb)
+    {
+        if (SelectedId is not { } id) return;
+        if (!await Shell.Dialogs.ConfirmAsync(verb, $"{verb} {id}?", "Kill")) return;
+        try
+        {
+            await Conn.Meta.ExecuteAsync($"{verb} {id}");
+            Shell.Output.Add(Conn.Name, $"{verb} {id}", "OK", OutputStatus.Ok);
+            await Refresh();
+        }
+        catch (Exception e)
+        {
+            await Shell.Dialogs.ShowErrorAsync(verb, e.Message);
+        }
+    }
+
+    public override void Closed() => _timer.Stop();
+}

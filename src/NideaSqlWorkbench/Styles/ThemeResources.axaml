@@ -1,0 +1,160 @@
+<!--
+    The app's colours, one dictionary per theme variant (Dark is the default; Light is offered in Settings).
+    Views use the brushes by key with {DynamicResource}, so switching the variant recolours everything.
+    Dock's IDE preset for the same variant fills in Dock's own keys.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://Dock.Avalonia.Themes.Fluent/Presets/Ide/VsCodeDark.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="AppWindowBackgroundBrush" Color="#1F1F1F" />
+            <SolidColorBrush x:Key="AppTitleBarBackgroundBrush" Color="#181818" />
+            <SolidColorBrush x:Key="AppTitleBarForegroundBrush" Color="#CCCCCC" />
+            <SolidColorBrush x:Key="AppPanelBackgroundBrush" Color="#252526" />
+            <SolidColorBrush x:Key="AppToolbarBackgroundBrush" Color="#2B2B2C" />
+            <SolidColorBrush x:Key="AppHeaderBackgroundBrush" Color="#2D2D30" />
+            <SolidColorBrush x:Key="AppBorderBrush" Color="#3C3C3C" />
+            <SolidColorBrush x:Key="CheckBoxBorderBrush" Color="#6E6E72" />
+            <SolidColorBrush x:Key="AppForegroundBrush" Color="#D4D4D4" />
+            <SolidColorBrush x:Key="AppMutedForegroundBrush" Color="#9A9A9A" />
+            <SolidColorBrush x:Key="AppAccentBrush" Color="#3794FF" />
+            <SolidColorBrush x:Key="AppAccentForegroundBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AppHoverBrush" Color="#2E3236" />
+            <SolidColorBrush x:Key="AppSelectionBrush" Color="#094771" />
+            <SolidColorBrush x:Key="AppInactiveSelectionBrush" Color="#37373D" />
+            <SolidColorBrush x:Key="AppErrorBrush" Color="#F14C4C" />
+            <SolidColorBrush x:Key="AppWarningBrush" Color="#CCA700" />
+            <SolidColorBrush x:Key="AppSuccessBrush" Color="#73C991" />
+            <SolidColorBrush x:Key="AppStatusBarBackgroundBrush" Color="#181818" />
+            <SolidColorBrush x:Key="AppStatusBarForegroundBrush" Color="#CCCCCC" />
+            <SolidColorBrush x:Key="AppTileBackgroundBrush" Color="#2A2D2E" />
+            <SolidColorBrush x:Key="AppTileHoverBrush" Color="#33373A" />
+            <!--  Result grid  -->
+            <SolidColorBrush x:Key="GridBackgroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="GridAltRowBrush" Color="#262628" />
+            <SolidColorBrush x:Key="GridHoverRowBrush" Color="#2C3036" />
+            <SolidColorBrush x:Key="GridLineBrush" Color="#2E2E31" />
+            <SolidColorBrush x:Key="GridHeaderBrush" Color="#2D2D30" />
+            <SolidColorBrush x:Key="GridHeaderForegroundBrush" Color="#CCCCCC" />
+            <SolidColorBrush x:Key="GridSelectionBrush" Color="#264F78" />
+            <SolidColorBrush x:Key="GridCurrentCellBrush" Color="#3794FF" />
+            <SolidColorBrush x:Key="GridNullBrush" Color="#7A7A7A" />
+            <SolidColorBrush x:Key="GridNullBackgroundBrush" Color="#262628" />
+            <SolidColorBrush x:Key="GridModifiedBrush" Color="#3D3A1F" />
+            <SolidColorBrush x:Key="GridInsertedBrush" Color="#1F3D27" />
+            <SolidColorBrush x:Key="GridDeletedBrush" Color="#4A2323" />
+            <!--  SQL editor  -->
+            <SolidColorBrush x:Key="EditorBackgroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="EditorForegroundBrush" Color="#D4D4D4" />
+            <SolidColorBrush x:Key="EditorLineNumberBrush" Color="#6E7681" />
+            <SolidColorBrush x:Key="EditorCurrentLineBrush" Color="#282828" />
+            <SolidColorBrush x:Key="EditorSelectionBrush" Color="#264F78" />
+            <SolidColorBrush x:Key="EditorStatementBrush" Color="#22FFFFFF" />
+            <Color x:Key="SqlKeywordColor">#569CD6</Color>
+            <Color x:Key="SqlFunctionColor">#DCDCAA</Color>
+            <Color x:Key="SqlTypeColor">#4EC9B0</Color>
+            <Color x:Key="SqlStringColor">#CE9178</Color>
+            <Color x:Key="SqlNumberColor">#B5CEA8</Color>
+            <Color x:Key="SqlCommentColor">#6A9955</Color>
+            <Color x:Key="SqlVersionCommentColor">#8A9A6A</Color>
+            <Color x:Key="SqlQuotedNameColor">#D7BA7D</Color>
+            <Color x:Key="SqlVariableColor">#9CDCFE</Color>
+            <Color x:Key="SqlOperatorColor">#C8C8C8</Color>
+            <Color x:Key="SqlErrorColor">#F14C4C</Color>
+            <!--  Icons  -->
+            <SolidColorBrush x:Key="IconForegroundBrush" Color="#C5C5C5" />
+            <SolidColorBrush x:Key="IconSchemaBrush" Color="#E2B04A" />
+            <SolidColorBrush x:Key="IconTableBrush" Color="#5BA7E8" />
+            <SolidColorBrush x:Key="IconViewBrush" Color="#4EC9B0" />
+            <SolidColorBrush x:Key="IconRoutineBrush" Color="#C586C0" />
+            <SolidColorBrush x:Key="IconColumnBrush" Color="#9CDCFE" />
+            <SolidColorBrush x:Key="IconKeyBrush" Color="#E2C04A" />
+            <SolidColorBrush x:Key="IconRunBrush" Color="#F0C040" />
+            <SolidColorBrush x:Key="IconStopBrush" Color="#E05555" />
+            <SolidColorBrush x:Key="IconGoodBrush" Color="#73C991" />
+            <SolidColorBrush x:Key="IconFolderBrush" Color="#C8A66A" />
+            <!--  Fluent overrides  -->
+            <SolidColorBrush x:Key="TreeViewItemForeground" Color="#D4D4D4" />
+            <SolidColorBrush x:Key="TreeViewItemForegroundSelected" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="#2A2D2E" />
+            <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="#094771" />
+            <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver" Color="#0B5A8E" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://Dock.Avalonia.Themes.Fluent/Presets/Ide/VsCodeLight.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="AppWindowBackgroundBrush" Color="#ECECEC" />
+            <SolidColorBrush x:Key="AppTitleBarBackgroundBrush" Color="#DDDDDD" />
+            <SolidColorBrush x:Key="AppTitleBarForegroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="AppPanelBackgroundBrush" Color="#F7F7F7" />
+            <SolidColorBrush x:Key="AppToolbarBackgroundBrush" Color="#F0F0F0" />
+            <SolidColorBrush x:Key="AppHeaderBackgroundBrush" Color="#E4E4E4" />
+            <SolidColorBrush x:Key="AppBorderBrush" Color="#C9C9C9" />
+            <SolidColorBrush x:Key="CheckBoxBorderBrush" Color="#8A8A8A" />
+            <SolidColorBrush x:Key="AppForegroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="AppMutedForegroundBrush" Color="#6A6A6A" />
+            <SolidColorBrush x:Key="AppAccentBrush" Color="#0063B1" />
+            <SolidColorBrush x:Key="AppAccentForegroundBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AppHoverBrush" Color="#E0E6EC" />
+            <SolidColorBrush x:Key="AppSelectionBrush" Color="#CCE4F7" />
+            <SolidColorBrush x:Key="AppInactiveSelectionBrush" Color="#E4E6F1" />
+            <SolidColorBrush x:Key="AppErrorBrush" Color="#C42B1C" />
+            <SolidColorBrush x:Key="AppWarningBrush" Color="#9D6B00" />
+            <SolidColorBrush x:Key="AppSuccessBrush" Color="#2E7D32" />
+            <SolidColorBrush x:Key="AppStatusBarBackgroundBrush" Color="#DADADA" />
+            <SolidColorBrush x:Key="AppStatusBarForegroundBrush" Color="#2A2A2A" />
+            <SolidColorBrush x:Key="AppTileBackgroundBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AppTileHoverBrush" Color="#EAF2FB" />
+            <SolidColorBrush x:Key="GridBackgroundBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="GridAltRowBrush" Color="#F4F6F8" />
+            <SolidColorBrush x:Key="GridHoverRowBrush" Color="#E8F1FA" />
+            <SolidColorBrush x:Key="GridLineBrush" Color="#E2E2E2" />
+            <SolidColorBrush x:Key="GridHeaderBrush" Color="#EDEDED" />
+            <SolidColorBrush x:Key="GridHeaderForegroundBrush" Color="#2A2A2A" />
+            <SolidColorBrush x:Key="GridSelectionBrush" Color="#CCE4F7" />
+            <SolidColorBrush x:Key="GridCurrentCellBrush" Color="#0063B1" />
+            <SolidColorBrush x:Key="GridNullBrush" Color="#8A8A8A" />
+            <SolidColorBrush x:Key="GridNullBackgroundBrush" Color="#F2F2F2" />
+            <SolidColorBrush x:Key="GridModifiedBrush" Color="#FFF4C2" />
+            <SolidColorBrush x:Key="GridInsertedBrush" Color="#DDF4DD" />
+            <SolidColorBrush x:Key="GridDeletedBrush" Color="#F8D7D7" />
+            <SolidColorBrush x:Key="EditorBackgroundBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="EditorForegroundBrush" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="EditorLineNumberBrush" Color="#8A8A8A" />
+            <SolidColorBrush x:Key="EditorCurrentLineBrush" Color="#F3F7FB" />
+            <SolidColorBrush x:Key="EditorSelectionBrush" Color="#ADD6FF" />
+            <SolidColorBrush x:Key="EditorStatementBrush" Color="#18000000" />
+            <Color x:Key="SqlKeywordColor">#0033B3</Color>
+            <Color x:Key="SqlFunctionColor">#795E26</Color>
+            <Color x:Key="SqlTypeColor">#267F99</Color>
+            <Color x:Key="SqlStringColor">#A31515</Color>
+            <Color x:Key="SqlNumberColor">#098658</Color>
+            <Color x:Key="SqlCommentColor">#008000</Color>
+            <Color x:Key="SqlVersionCommentColor">#6A8A4A</Color>
+            <Color x:Key="SqlQuotedNameColor">#8B4513</Color>
+            <Color x:Key="SqlVariableColor">#001080</Color>
+            <Color x:Key="SqlOperatorColor">#3A3A3A</Color>
+            <Color x:Key="SqlErrorColor">#C42B1C</Color>
+            <SolidColorBrush x:Key="IconForegroundBrush" Color="#424242" />
+            <SolidColorBrush x:Key="IconSchemaBrush" Color="#B8860B" />
+            <SolidColorBrush x:Key="IconTableBrush" Color="#1F6FB5" />
+            <SolidColorBrush x:Key="IconViewBrush" Color="#16825D" />
+            <SolidColorBrush x:Key="IconRoutineBrush" Color="#8E44AD" />
+            <SolidColorBrush x:Key="IconColumnBrush" Color="#2B6CB0" />
+            <SolidColorBrush x:Key="IconKeyBrush" Color="#B8860B" />
+            <SolidColorBrush x:Key="IconRunBrush" Color="#D79B00" />
+            <SolidColorBrush x:Key="IconStopBrush" Color="#C62828" />
+            <SolidColorBrush x:Key="IconGoodBrush" Color="#2E7D32" />
+            <SolidColorBrush x:Key="IconFolderBrush" Color="#B08A4A" />
+            <SolidColorBrush x:Key="TreeViewItemForeground" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="TreeViewItemForegroundSelected" Color="#000000" />
+            <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="#E8E8E8" />
+            <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="#CCE4F7" />
+            <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver" Color="#BBDAF3" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

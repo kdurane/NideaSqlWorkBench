@@ -1,0 +1,61 @@
+using System.Text.Json;
+
+namespace NideaSqlWorkbench.Core.Connections;
+
+/// <summary>One SQL editor tab as saved between sessions.</summary>
+public sealed record SavedTab
+{
+    public string Title { get; init; } = "";
+    public string Text { get; init; } = "";
+    public string? FilePath { get; init; }
+    /// <summary>The text differs from the file (so it's restored as edited, not re-read).</summary>
+    public bool IsDirty { get; init; }
+    public string? Schema { get; init; }
+    public int Caret { get; init; }
+    /// <summary>An object editor tab: VIEW, PROCEDURE, FUNCTION, TRIGGER or EVENT (null for a SQL tab).</summary>
+    public string? ObjectType { get; init; }
+    /// <summary>The object's name as it is on the server (Text holds the DDL being edited).</summary>
+    public string? ObjectName { get; init; }
+}
+
+public sealed record SavedWorkspace
+{
+    public List<SavedTab> Tabs { get; init; } = [];
+    public int ActiveIndex { get; init; }
+    /// <summary>The navigator rows left open, as paths ("/shop/Tables/customers").</summary>
+    public List<string> ExpandedNodes { get; init; } = [];
+}
+
+/// <summary>
+/// The open SQL editor tabs of each connection, saved as workspaces/&lt;connection id&gt;.json so they come back on the
+/// next connect (as Workbench's auto-saved SQL workspaces do).
+/// </summary>
+public sealed class TabWorkspaceStore(string? folder = null)
+{
+    private readonly string _folder = folder ?? Path.Combine(AppPaths.DataFolder, "workspaces");
+
+    private string PathFor(string connectionId) => Path.Combine(_folder, string.Concat(connectionId.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".json");
+
+    public SavedWorkspace? Load(string connectionId)
+    {
+        var path = PathFor(connectionId);
+        if (!File.Exists(path)) return null;
+        try { return JsonSerializer.Deserialize<SavedWorkspace>(File.ReadAllText(path)); }
+        catch (JsonException) { return null; }
+    }
+
+    public void Save(string connectionId, SavedWorkspace workspace)
+    {
+        Directory.CreateDirectory(_folder);
+        var path = PathFor(connectionId);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(workspace));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    public void Delete(string connectionId)
+    {
+        var path = PathFor(connectionId);
+        if (File.Exists(path)) File.Delete(path);
+    }
+}

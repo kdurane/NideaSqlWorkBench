@@ -1,0 +1,80 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.DataExportView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:DataExportViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel Margin="16,12">
+        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
+            <TextBlock Classes="title" Text="Data Export" />
+            <TextBlock Classes="muted" Text="Tick the schemas (or open one and tick its tables), choose what to include, and export to a SQL dump." />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="{Binding SeparateFiles, Converter={x:Static BoolConverters.Not}, StringFormat='{}{0}'}" IsVisible="False" />
+                <TextBox Grid.Column="1" Classes="compact" Text="{Binding OutputPath}" />
+                <Button Grid.Column="2" Margin="6,0,0,0" Command="{Binding BrowseCommand}" Content="…" />
+            </Grid>
+            <ProgressBar Height="6" Maximum="100" Value="{Binding Progress}" />
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="dialog" Command="{Binding CancelCommand}" Content="Cancel" IsEnabled="{Binding IsRunning}" />
+                    <Button Classes="dialog accent" Command="{Binding StartCommand}" Content="Start Export" IsEnabled="{Binding !IsRunning}" />
+                </StackPanel>
+            </Grid>
+            <SelectableTextBlock Classes="error" Text="{Binding Log}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,12,*,16,280">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                    <TextBlock VerticalAlignment="Center" Classes="header" Text="SCHEMAS" />
+                    <Button Command="{Binding SelectAllCommand}" Content="Select All" />
+                    <Button Command="{Binding SelectNoneCommand}" Content="Unselect All" />
+                </StackPanel>
+                <ListBox BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" ItemsSource="{Binding Schemas}" SelectedItem="{Binding SelectedSchema}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ExportSchema">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" />
+                                <PathIcon Width="13" Height="13" Data="{StaticResource Icon.Schema}" Foreground="{DynamicResource IconSchemaBrush}" />
+                                <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <DockPanel Grid.Column="2">
+                <TextBlock DockPanel.Dock="Top" Margin="0,4,0,8" Classes="header" Text="OBJECTS IN THE SELECTED SCHEMA" />
+                <ListBox BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" ItemsSource="{Binding SelectedSchema.Objects, FallbackValue={x:Null}}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ExportObject">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" />
+                                <TextBlock VerticalAlignment="Center" Text="{Binding Name}" />
+                                <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="11" Text="{Binding Kind}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <StackPanel Grid.Column="4" Spacing="8">
+                <TextBlock Classes="header" Text="OPTIONS" />
+                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:DataExportViewModel.ContentOptions}" SelectedIndex="{Binding ContentIndex}" />
+                <CheckBox Content="Dump stored procedures and functions" IsChecked="{Binding IncludeRoutines}" />
+                <CheckBox Content="Dump events" IsChecked="{Binding IncludeEvents}" />
+                <CheckBox Content="Dump triggers" IsChecked="{Binding IncludeTriggers}" />
+                <CheckBox Content="Include CREATE SCHEMA" IsChecked="{Binding IncludeCreateSchema}" />
+                <CheckBox Content="Add DROP statements" IsChecked="{Binding AddDrop}" />
+                <CheckBox Content="Single transaction (consistent snapshot)" IsChecked="{Binding SingleTransaction}" />
+                <CheckBox Content="Compress (.gz)" IsChecked="{Binding Compress}" />
+                <Separator Margin="0,4" />
+                <RadioButton Content="Export to a single file" GroupName="target" IsChecked="{Binding !SeparateFiles}" />
+                <RadioButton Content="Export to a folder (a file per table)" GroupName="target" IsChecked="{Binding SeparateFiles}" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

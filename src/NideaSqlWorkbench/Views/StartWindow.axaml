@@ -1,0 +1,28 @@
+<Window
+    x:Class="NideaSqlWorkbench.Views.StartWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    Title="Nidea SQL Workbench"
+    Width="1000"
+    Height="660"
+    MinWidth="640"
+    MinHeight="420"
+    x:DataType="vm:HomeViewModel"
+    Classes="customChrome"
+    WindowStartupLocation="CenterScreen">
+    <!--  Opens at startup (App) and from the main window's Connections button (Shell.ShowHomeAsync).  -->
+    <DockPanel>
+        <v:WindowTitleBar DockPanel.Dock="Top" />
+        <Grid>
+            <v:HomeView />
+            <Border Background="#66000000" IsVisible="{Binding IsConnecting}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                    <ProgressBar Width="200" IsIndeterminate="True" />
+                    <TextBlock HorizontalAlignment="Center" Foreground="White" Text="Connecting…" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</Window>

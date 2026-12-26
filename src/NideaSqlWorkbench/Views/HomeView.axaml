@@ -1,0 +1,114 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.HomeView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:HomeViewModel">
+    <UserControl.Styles>
+        <Style Selector="Button.tile">
+            <Setter Property="Width" Value="250" />
+            <Setter Property="Height" Value="104" />
+            <Setter Property="Margin" Value="0,0,14,14" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="{DynamicResource AppTileBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+        </Style>
+        <Style Selector="Button.tile:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AppTileHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+        </Style>
+    </UserControl.Styles>
+    <ScrollViewer Background="{DynamicResource AppWindowBackgroundBrush}">
+        <StackPanel Margin="36,28" Spacing="18">
+            <Grid ColumnDefinitions="Auto,*">
+                <Image Width="56" Height="56" Margin="0,0,16,0" Source="/Assets/icon-128.png" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                    <TextBlock Classes="title" FontSize="26" Text="Welcome to Nidea SQL Workbench" />
+                    <TextBlock Classes="muted" Text="A SQL editor and administration tool for MariaDB and MySQL. Click a connection to open it." TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+                <TextBlock VerticalAlignment="Center" Classes="title" Text="Connections" />
+                <Button Grid.Column="1" Margin="10,0,0,0" Classes="tool" Command="{Binding NewConnectionCommand}" ToolTip.Tip="Add a connection">
+                    <PathIcon Data="{StaticResource Icon.Plus}" />
+                </Button>
+                <Button Grid.Column="2" Classes="tool" Command="{Binding ImportWorkbenchCommand}" ToolTip.Tip="Import connections (and saved passwords) from MySQL Workbench">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{StaticResource Icon.Import}" />
+                        <TextBlock Text="Import from Workbench" />
+                    </StackPanel>
+                </Button>
+                <TextBox Grid.Column="4" Width="220" Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter connections" />
+            </Grid>
+
+            <Border
+                Padding="24"
+                Background="{DynamicResource AppTileBackgroundBrush}"
+                BorderBrush="{DynamicResource AppBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                IsVisible="{Binding IsEmpty}">
+                <StackPanel Spacing="10">
+                    <TextBlock FontSize="15" Text="No connections yet" />
+                    <TextBlock Classes="muted" Text="Add one with the + button, or bring over the connections you have in MySQL Workbench (saved passwords included)." TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Classes="accent" Command="{Binding NewConnectionCommand}" Content="Add Connection" />
+                        <Button Command="{Binding ImportWorkbenchCommand}" Content="Import from Workbench" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding Groups}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ConnectionGroup">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="header" IsVisible="{Binding HasName}" Text="{Binding Name}" />
+                            <ItemsControl ItemsSource="{Binding Tiles}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ConnectionTile">
+                                        <Button
+                                            Classes="tile"
+                                            Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ConnectCommand}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip.Tip="{Binding Version}">
+                                            <Button.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ConnectCommand}" CommandParameter="{Binding}" Header="Connect" />
+                                                    <MenuItem Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).EditCommand}" CommandParameter="{Binding}" Header="Edit Connection…" />
+                                                    <MenuItem Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DuplicateCommand}" CommandParameter="{Binding}" Header="Duplicate" />
+                                                    <Separator />
+                                                    <MenuItem Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" Header="Delete…" />
+                                                </ContextMenu>
+                                            </Button.ContextMenu>
+                                            <Grid RowDefinitions="Auto,*,Auto,Auto">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                    <Ellipse Grid.Column="1" Width="8" Height="8" Fill="{DynamicResource AppSuccessBrush}" IsVisible="{Binding IsOpen}" ToolTip.Tip="Connected" />
+                                                </Grid>
+                                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                                                    <PathIcon Width="13" Height="13" Data="{StaticResource Icon.User}" Foreground="{DynamicResource AppMutedForegroundBrush}" />
+                                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="3" Margin="0,2,0,0" Classes="muted" FontSize="11" Text="{Binding LastUsed}" />
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

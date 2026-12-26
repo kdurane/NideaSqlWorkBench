@@ -1,0 +1,197 @@
+using AvaloniaEdit.Document;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NideaSqlWorkbench.Core.Connections;
+using NideaSqlWorkbench.Core.Sql;
+using NideaSqlWorkbench.Services;
+
+namespace NideaSqlWorkbench.ViewModels;
+
+/// <summary>
+/// The editor for a view, procedure, function, trigger or event (as Workbench's): the plain CREATE statement in a
+/// code editor, the name read from it as you type, and Apply, which shows the statements that will put it in place
+/// (CREATE OR REPLACE, or a DROP first where needed) and runs them. Revert goes back to the server's version.
+/// </summary>
+public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
+{
+    private readonly ServerConnection _connection;
+    private readonly Shell _shell;
+    private string _serverDdl = "";
+
+    /// <param name="name">The object on the server, or null for a new one.</param>
+    /// <param name="ddl">Text to start with (restored tab, new object); null reads it from the server.</param>
+    /// <param name="savedEdited">The given text may differ from the server's (restored or new): it counts as edited.</param>
+    public ObjectEditorViewModel(ServerConnection connection, Shell shell, string schema, string type, string? name, string? ddl, bool savedEdited)
+    {
+        _connection = connection;
+        _shell = shell;
+        Schema = schema;
+        ObjectType = type;
+        OriginalName = name;
+        CanClose = true;
+        Document = new TextDocument(ddl ?? "");
+        Document.UndoStack.ClearAll();
+        Document.TextChanged += (_, _) =>
+        {
+            IsDirty = Document.Text != _serverDdl;
+            ParsedName = ObjectScript.ParseName(Document.Text, ObjectType) ?? "";
+            UpdateTitle();
+            _shell.AutoSaver?.MarkDirty(_connection);
+        };
+        ParsedName = ObjectScript.ParseName(Document.Text, type) ?? name ?? "";
+        UpdateTitle();
+        if (ddl is null && name is not null) _ = LoadAsync();
+        else
+        {
+            _isDirty = savedEdited;
+            if (name is not null) _ = LoadServerVersionAsync();
+        }
+    }
+
+    public override ServerConnection Connection => _connection;
+    public TextDocument Document { get; }
+    public string Schema { get; }
+    public string ObjectType { get; }
+    public string? OriginalName { get; private set; }
+    public Core.Completion.CompletionEngine Completion => _connection.Completion;
+    public bool AutoCompletion => _shell.Settings.AutoCompletion;
+    public bool IsFor(string schema, string type, string name) => Schema == schema && ObjectType == type && OriginalName == name;
+
+    public string Kind => ObjectType switch
+    {
+        "VIEW" => "View", "PROCEDURE" => "Routine", "FUNCTION" => "Routine", "TRIGGER" => "Trigger", _ => "Event",
+    };
+
+    public string IconKey => ObjectType switch
+    {
+        "VIEW" => "Icon.View", "TRIGGER" => "Icon.Trigger", "EVENT" => "Icon.Event", "FUNCTION" => "Icon.Function", _ => "Icon.Procedure",
+    };
+
+    public string IconBrushKey => ObjectType == "VIEW" ? "IconViewBrush" : "IconRoutineBrush";
+
+    [ObservableProperty] private string _parsedName = "";
+    [ObservableProperty] private bool _isDirty;
+    [ObservableProperty] private string _error = "";
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _wordWrap;
+
+    public string NameNote => $"The name of the {ObjectType.ToLowerInvariant()} is read from the DDL statement as you type.";
+
+    private void UpdateTitle() => Title = $"{(ParsedName.Length > 0 ? ParsedName : OriginalName ?? "new")} - {Kind}" + (IsDirty ? " *" : "");
+
+    partial void OnIsDirtyChanged(bool value) => UpdateTitle();
+
+    private async Task<string> ReadServerDdlAsync()
+    {
+        var create = await _connection.Schemas.GetCreateStatementAsync(Schema, OriginalName!, ObjectType);
+        return ObjectScript.ForDisplay(create, ObjectType, Schema);
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _serverDdl = await ReadServerDdlAsync();
+            Document.Text = _serverDdl;
+            Document.UndoStack.ClearAll();
+            IsDirty = false;
+        }
+        catch (Exception e) { Error = e.Message; }
+    }
+
+    private async Task LoadServerVersionAsync()
+    {
+        try
+        {
+            _serverDdl = await ReadServerDdlAsync();
+            IsDirty = Document.Text != _serverDdl;
+        }
+        catch (Exception) { /* gone from the server: Apply creates it again */ }
+    }
+
+    [RelayCommand]
+    private async Task Revert()
+    {
+        if (OriginalName is null) return;
+        if (IsDirty && !await _shell.Dialogs.ConfirmAsync("Revert", "Discard your changes and reload the definition from the server?", "Revert"))
+            return;
+        await LoadAsync();
+    }
+
+    [RelayCommand]
+    private void Beautify()
+    {
+        var text = Document.Text;
+        Document.Text = ObjectType == "VIEW" ? ObjectScript.Layout(text, "VIEW") : RoutineAware(text);
+    }
+
+    private static string RoutineAware(string ddl)
+    {
+        var begin = SqlLexer.Tokenize(ddl).FirstOrDefault(t => t.Kind == SqlTokenKind.Word && t.Text(ddl).Equals("BEGIN", StringComparison.OrdinalIgnoreCase));
+        return begin.Length == 0 ? SqlFormatter.Format(ddl) : ddl[..begin.Start].TrimEnd() + "\n" + RoutineFormatter.Format(ddl[begin.Start..]);
+    }
+
+    [RelayCommand]
+    private async Task Apply()
+    {
+        Error = "";
+        var statements = ObjectScript.ForApply(Document.Text, ObjectType, OriginalName, _connection.IsMariaDb);
+        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the SQL that will be run:", "Apply",
+                ObjectScript.AsScript(statements, Schema)))
+            return;
+        IsBusy = true;
+        var entry = _shell.Output.Add(_connection.Name, $"Apply {ObjectType.ToLowerInvariant()} {ParsedName}", "Running…", OutputStatus.Running);
+        try
+        {
+            await using var session = _connection.NewDetachedSession();
+            await session.OpenAsync();
+            await session.UseSchemaAsync(Schema);
+            foreach (var st in statements) await session.ExecuteAsync(st);
+            OriginalName = ObjectScript.ParseName(Document.Text, ObjectType) ?? OriginalName;
+            entry.Status = OutputStatus.Ok;
+            entry.Message = "Applied";
+            foreach (var st in statements) _shell.History.Add(_connection.Name, st);
+            SqlEditorViewModel.Navigator?.RefreshSchema(_connection, Schema);
+            _serverDdl = await ReadServerDdlAsync();
+            Document.Text = _serverDdl;
+            IsDirty = false;
+        }
+        catch (Exception e)
+        {
+            entry.Status = OutputStatus.Error;
+            entry.Message = e.Message;
+            Error = e.Message;
+        }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    private async Task SaveToFile()
+    {
+        var path = await _shell.Dialogs.PickSaveFileAsync("Save DDL", (ParsedName.Length > 0 ? ParsedName : "object") + ".sql", ("SQL", ["*.sql"]));
+        if (path is not null) await File.WriteAllTextAsync(path, Document.Text + "\n");
+    }
+
+    [RelayCommand]
+    private async Task LoadFromFile()
+    {
+        var path = await _shell.Dialogs.PickOpenFileAsync("Load DDL", ("SQL", ["*.sql"]), ("All files", ["*"]));
+        if (path is not null) Document.Text = (await File.ReadAllTextAsync(path)).Trim();
+    }
+
+    public SavedTab ToSavedTab() => new()
+    {
+        Title = Title ?? "",
+        Text = Document.Text,
+        Schema = Schema,
+        ObjectType = ObjectType,
+        ObjectName = OriginalName,
+        IsDirty = IsDirty,
+    };
+
+    public override async Task<bool> ConfirmCloseAsync()
+    {
+        if (!IsDirty || (_shell.IsShuttingDown && _shell.Settings.RestoreTabs)) return true;
+        return await _shell.Dialogs.ConfirmAsync("Unapplied changes", $"{ParsedName} has changes that haven't been applied. Close and lose them?", "Close");
+    }
+}

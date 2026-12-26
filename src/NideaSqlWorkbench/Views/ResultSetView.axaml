@@ -1,0 +1,64 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.ResultSetView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:NideaSqlWorkbench.Controls"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:ResultSetViewModel">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top" IsVisible="{Binding $parent[v:ResultSetView].ShowToolbar}">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+                <PathIcon Width="13" Height="13" Margin="4,0" Data="{StaticResource Icon.Filter}" Foreground="{DynamicResource AppMutedForegroundBrush}" />
+                <TextBox Width="180" Classes="compact" Text="{Binding FilterText}" PlaceholderText="Filter rows" />
+                <Separator />
+                <TextBlock VerticalAlignment="Center" Classes="muted" Text="Edit:" Margin="4,0" IsVisible="{Binding !IsReadOnly}" />
+                <Button Classes="tool" Command="{Binding AddRowCommand}" IsVisible="{Binding !IsReadOnly}" ToolTip.Tip="Add a row">
+                    <PathIcon Data="{StaticResource Icon.Plus}" />
+                </Button>
+                <Button Classes="tool" Click="OnDeleteRows" IsVisible="{Binding !IsReadOnly}" ToolTip.Tip="Delete the selected rows">
+                    <PathIcon Data="{StaticResource Icon.Minus}" />
+                </Button>
+                <Button Classes="tool" Command="{Binding ApplyCommand}" IsEnabled="{Binding HasChanges}" IsVisible="{Binding !IsReadOnly}" ToolTip.Tip="Apply the changes to the database">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <PathIcon Classes="good" Data="{StaticResource Icon.Commit}" />
+                        <TextBlock Text="Apply" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="tool" Command="{Binding RevertCommand}" IsEnabled="{Binding HasChanges}" IsVisible="{Binding !IsReadOnly}" ToolTip.Tip="Discard the changes">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <PathIcon Data="{StaticResource Icon.Rollback}" />
+                        <TextBlock Text="Revert" />
+                    </StackPanel>
+                </Button>
+                <Separator IsVisible="{Binding !IsReadOnly}" />
+                <Button Classes="tool" Click="OnExport" ToolTip.Tip="Export the rows to a file (CSV, JSON, SQL, Excel…)">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <PathIcon Data="{StaticResource Icon.Export}" />
+                        <TextBlock Text="Export" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="tool" Click="OnViewValue" ToolTip.Tip="Show the selected value in full">
+                    <PathIcon Data="{StaticResource Icon.Find}" />
+                </Button>
+                <Separator />
+                <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="12" Text="{Binding RowCountText}" />
+                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="12" Text="{Binding ReadOnlyReason}" />
+            </StackPanel>
+        </Border>
+        <c:DataGridView Name="Grid" CellFontSize="{DynamicResource GridFontSize}" Source="{Binding}">
+            <c:DataGridView.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Click="OnCopy" Header="Copy" InputGesture="Ctrl+C" />
+                    <MenuItem Click="OnCopyWithHeaders" Header="Copy with Column Names" InputGesture="Ctrl+Shift+C" />
+                    <MenuItem Click="OnCopyInsert" Header="Copy Rows as INSERT" />
+                    <MenuItem Click="OnCopyField" Header="Copy Field (unquoted)" />
+                    <Separator />
+                    <MenuItem Click="OnViewValue" Header="Open Value in Viewer" />
+                    <MenuItem Click="OnSetNull" Header="Set Field to NULL" IsVisible="{Binding !IsReadOnly}" />
+                    <MenuItem Click="OnDeleteRows" Header="Delete Row(s)" IsVisible="{Binding !IsReadOnly}" />
+                </ContextMenu>
+            </c:DataGridView.ContextMenu>
+        </c:DataGridView>
+    </DockPanel>
+</UserControl>

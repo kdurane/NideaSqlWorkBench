@@ -1,0 +1,55 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.ExplainView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:ExplainViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <UserControl.DataTemplates>
+        <!--  A plan step: a box coloured by how costly the access is, with what it feeds on drawn under it.  -->
+        <DataTemplate x:DataType="vm:PlanNode">
+            <StackPanel HorizontalAlignment="Left" Spacing="6">
+                <Border
+                    MinWidth="170"
+                    Padding="10,6"
+                    HorizontalAlignment="Left"
+                    Background="{Binding Severity, Converter={x:Static v:SeverityBrushConverter.Instance}}"
+                    CornerRadius="3"
+                    ToolTip.Tip="{Binding Condition}">
+                    <StackPanel>
+                        <TextBlock Foreground="White" FontSize="10.5" Opacity="0.85" Text="{Binding Operation}" IsVisible="{Binding Table, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <TextBlock Foreground="White" FontWeight="SemiBold" Text="{Binding Title}" />
+                        <TextBlock Foreground="White" FontSize="11" Text="{Binding Subtitle}" IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                </Border>
+                <ItemsControl Margin="24,0,0,0" ItemsSource="{Binding Children}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="14" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.DataTemplates>
+    <Grid RowDefinitions="Auto,*,Auto,200">
+        <Border Classes="toolbar">
+            <SelectableTextBlock VerticalAlignment="Center" FontFamily="{DynamicResource EditorFontFamily}" FontSize="12" MaxLines="2" Text="{Binding Sql}" TextTrimming="CharacterEllipsis" />
+        </Border>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto">
+            <StackPanel Margin="16">
+                <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="14">
+                    <TextBlock Classes="muted" FontSize="11.5" Text="Legend:" />
+                    <Border Padding="6,1" Background="{Binding Source='bad', Converter={x:Static v:SeverityBrushConverter.Instance}}" CornerRadius="2"><TextBlock Foreground="White" FontSize="11" Text="full scan" /></Border>
+                    <Border Padding="6,1" Background="{Binding Source='medium', Converter={x:Static v:SeverityBrushConverter.Instance}}" CornerRadius="2"><TextBlock Foreground="White" FontSize="11" Text="index / range scan" /></Border>
+                    <Border Padding="6,1" Background="{Binding Source='good', Converter={x:Static v:SeverityBrushConverter.Instance}}" CornerRadius="2"><TextBlock Foreground="White" FontSize="11" Text="key lookup" /></Border>
+                </StackPanel>
+                <TextBlock Classes="muted" Text="{Binding Cost}" />
+                <ItemsControl ItemsSource="{Binding Roots}" />
+            </StackPanel>
+        </ScrollViewer>
+        <GridSplitter Grid.Row="2" Height="3" ResizeDirection="Rows" />
+        <v:ResultSetView Grid.Row="3" DataContext="{Binding Table}" ShowToolbar="False" />
+    </Grid>
+</UserControl>

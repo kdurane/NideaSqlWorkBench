@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <ApplicationIcon>Assets/app.ico</ApplicationIcon>
+        <AssemblyName>NideaSqlWorkbench</AssemblyName>
+        <RootNamespace>NideaSqlWorkbench</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <AvaloniaResource Include="Assets\**" />
+    </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="Avalonia" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
+        <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+        <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
+        <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
+        <PackageReference Include="Dock.Model.Mvvm" Version="12.2.0" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.152.0" />
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="../NideaSqlWorkbench.Core/NideaSqlWorkbench.Core.csproj" />
+        <ProjectReference Include="../AvaloniaEdit/AvaloniaEdit.csproj" />
+    </ItemGroup>
+</Project>

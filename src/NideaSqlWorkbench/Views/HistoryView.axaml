@@ -1,0 +1,36 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.HistoryView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:s="using:NideaSqlWorkbench.Services"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:HistoryViewModel"
+    Background="{DynamicResource GridBackgroundBrush}">
+    <ListBox
+        Name="List"
+        Background="Transparent"
+        ItemsSource="{Binding Entries}"
+        SelectedItem="{Binding Selected}">
+        <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="6,0" />
+                <Setter Property="MinHeight" Value="0" />
+            </Style>
+        </ListBox.Styles>
+        <ListBox.ContextMenu>
+            <ContextMenu>
+                <MenuItem Command="{Binding SendToEditorCommand}" Header="Send to SQL Editor" />
+                <MenuItem Command="{Binding CopyCommand}" Header="Copy" />
+            </ContextMenu>
+        </ListBox.ContextMenu>
+        <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="s:HistoryEntry">
+                <Grid MinHeight="22" ColumnDefinitions="130,120,*" ToolTip.Tip="{Binding Sql}">
+                    <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="{DynamicResource OutputFontSize}" Text="{Binding TimeText}" />
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="{DynamicResource OutputFontSize}" Text="{Binding Connection}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontFamily="{DynamicResource EditorFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding OneLine}" TextTrimming="CharacterEllipsis" />
+                </Grid>
+            </DataTemplate>
+        </ListBox.ItemTemplate>
+    </ListBox>
+</UserControl>

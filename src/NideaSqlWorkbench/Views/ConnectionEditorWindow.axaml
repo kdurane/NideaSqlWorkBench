@@ -1,0 +1,88 @@
+<Window
+    x:Class="NideaSqlWorkbench.Views.ConnectionEditorWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    Title="{Binding WindowTitle}"
+    Width="640"
+    Height="560"
+    x:DataType="vm:ConnectionEditorViewModel"
+    Classes="customChrome"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner">
+    <DockPanel>
+    <v:WindowTitleBar DockPanel.Dock="Top" ShowCaptionButtons="False" />
+    <DockPanel Margin="16">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,140" Classes="form" Margin="0,0,0,10">
+            <TextBlock Text="Connection Name" />
+            <TextBox Grid.Column="1" Classes="compact" Text="{Binding Name}" />
+            <TextBlock Grid.Column="2" Margin="12,0,8,0" Text="Group" />
+            <TextBox Grid.Column="3" Classes="compact" Text="{Binding Group}" PlaceholderText="(none)" />
+        </Grid>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+            <SelectableTextBlock Classes.error="{Binding TestFailed}" Text="{Binding TestMessage}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Button Command="{Binding TestCommand}" Content="Test Connection" IsEnabled="{Binding !IsTesting}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="dialog" Click="OnCancel" Content="Cancel" IsCancel="True" />
+                    <Button Classes="dialog accent" Click="OnOk" Content="OK" IsDefault="True" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+        <TabControl Classes="results">
+            <TabItem Header="Parameters">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,90" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
+                    <TextBlock Text="Hostname" />
+                    <TextBox Grid.Column="1" Classes="compact" Text="{Binding Host}" />
+                    <TextBlock Grid.Column="2" Margin="12,0,8,0" Text="Port" />
+                    <NumericUpDown Grid.Column="3" FormatString="0" Maximum="65535" Minimum="1" Value="{Binding Port}" />
+                    <TextBlock Grid.Row="1" Text="Username" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding User}" />
+                    <TextBlock Grid.Row="2" Text="Password" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding Password}" PlaceholderText="(asked when connecting if empty)" />
+                    <CheckBox Grid.Row="3" Grid.Column="1" Content="Save password in the system keyring" IsChecked="{Binding SavePassword}" IsEnabled="{Binding KeyringAvailable}" />
+                    <TextBlock Grid.Row="4" Text="Default Schema" />
+                    <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" Text="{Binding DefaultSchema}" PlaceholderText="(none)" />
+                    <TextBlock Grid.Row="5" Text="Notes" VerticalAlignment="Top" Margin="0,6,12,0" />
+                    <TextBox Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="3" Height="70" AcceptsReturn="True" Text="{Binding Notes}" TextWrapping="Wrap" />
+                </Grid>
+            </TabItem>
+            <TabItem Header="SSL">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" Classes="form">
+                    <TextBlock Text="Use SSL" />
+                    <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:ConnectionEditorViewModel.SslModes}" SelectedItem="{Binding Ssl}" />
+                    <TextBlock Grid.Row="1" Text="CA File" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SslCa}" />
+                    <TextBlock Grid.Row="2" Text="Client Certificate" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding SslCert}" />
+                    <TextBlock Grid.Row="3" Text="Client Key" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Text="{Binding SslKey}" />
+                </Grid>
+            </TabItem>
+            <TabItem Header="Advanced">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Classes="form">
+                    <TextBlock Text="Connect timeout (s)" />
+                    <NumericUpDown Grid.Column="1" Width="120" HorizontalAlignment="Left" FormatString="0" Minimum="1" Value="{Binding Timeout}" />
+                    <TextBlock Grid.Row="1" Text="SQL_MODE" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SqlMode}" PlaceholderText="(server default)" />
+                </Grid>
+            </TabItem>
+            <TabItem Header="SSH">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,90" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Classes="form">
+                    <CheckBox Grid.ColumnSpan="4" Content="Connect through an SSH tunnel" IsChecked="{Binding UseSsh}" />
+                    <TextBlock Grid.Row="1" Text="SSH Hostname" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SshHost}" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Margin="12,0,8,0" Text="Port" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="3" FormatString="0" Minimum="1" Value="{Binding SshPort}" />
+                    <TextBlock Grid.Row="2" Text="SSH Username" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding SshUser}" />
+                    <TextBlock Grid.Row="3" Text="SSH Key File" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Text="{Binding SshKeyFile}" />
+                    <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Classes="muted" Text="SSH tunnels come in the next phase: these settings are saved but not used yet." TextWrapping="Wrap" />
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+    </DockPanel>
+</Window>

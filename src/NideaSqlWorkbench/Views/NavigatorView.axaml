@@ -1,0 +1,131 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.NavigatorView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:NideaSqlWorkbench.Controls"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    xmlns:s="using:NideaSqlWorkbench.Services"
+    x:DataType="vm:NavigatorViewModel"
+    FontSize="{DynamicResource NavigatorFontSize}"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <UserControl.Resources>
+        <!--  A row: icon, name (bold for the default schema), muted detail; on hover, Workbench-style buttons on the right.  -->
+        <DataTemplate x:Key="NodeTemplate" x:DataType="vm:NavNode">
+            <Grid ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{Binding ToolTipOrNull}">
+                <StackPanel Orientation="Horizontal" Spacing="5" ClipToBounds="True">
+                    <PathIcon
+                        Width="14"
+                        Height="14"
+                        Data="{Binding IconKey, Converter={x:Static v:ResourceKeyConverter.Instance}}"
+                        Foreground="{Binding IconBrushKey, Converter={x:Static v:ResourceKeyConverter.Instance}}" />
+                    <TextBlock VerticalAlignment="Center" FontWeight="{Binding IsDefault, Converter={x:Static v:BoolConverters2.ToFontWeight}}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="11.5" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Classes="rowActions" Orientation="Horizontal" Margin="4,0,2,0">
+                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).InfoCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowInfo}" ToolTip.Tip="Information / inspector">
+                        <PathIcon Data="{StaticResource Icon.Info}" />
+                    </Button>
+                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).EditObjectCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowEdit}" ToolTip.Tip="{Binding EditTip}">
+                        <PathIcon Data="{StaticResource Icon.Edit}" />
+                    </Button>
+                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).SelectRowsCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowOpen}" ToolTip.Tip="Select rows">
+                        <PathIcon Data="{StaticResource Icon.Table}" />
+                    </Button>
+                    <Button Classes="rowAction" Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).RunRoutineCommand}" CommandParameter="{Binding}" IsVisible="{Binding ShowRun}" ToolTip.Tip="Run (CALL / SELECT into the editor)">
+                        <PathIcon Classes="run" Data="{StaticResource Icon.Run}" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <!--  Rows fill the width so the buttons sit at the right edge; they show on the row under the pointer.  -->
+        <Style Selector="c|FlatTreeViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="StackPanel.rowActions">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="c|FlatTreeViewItem:pointerover StackPanel.rowActions">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="Button.rowAction">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="3,1" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource IconForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.rowAction:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AppHoverBrush}" />
+        </Style>
+        <Style Selector="Button.rowAction PathIcon">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+        </Style>
+    </UserControl.Styles>
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+        <!--  The connection whose objects are shown (follows the active tab).  -->
+        <ComboBox
+            Margin="6,6,6,0"
+            HorizontalAlignment="Stretch"
+            Classes="compact"
+            IsVisible="{Binding HasConnection}"
+            ItemsSource="{Binding Connections}"
+            SelectedItem="{Binding SelectedConnection}">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="s:ServerConnection">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Width="13" Height="13" Data="{StaticResource Icon.Server}" />
+                        <TextBlock Text="{Binding Name}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TabStrip Grid.Row="1" Margin="4,4,4,0" IsVisible="{Binding HasConnection}" SelectedIndex="{Binding TabIndex}">
+            <TabStripItem Padding="8,2" FontSize="12.5" Content="Schemas" MinHeight="28" />
+            <TabStripItem Padding="8,2" FontSize="12.5" Content="Administration" MinHeight="28" />
+        </TabStrip>
+
+        <Grid Grid.Row="2" Margin="6,4,6,4" ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding HasConnection}">
+            <TextBox Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter objects" />
+            <Button Grid.Column="1" Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh all">
+                <PathIcon Data="{StaticResource Icon.Refresh}" />
+            </Button>
+            <Button Grid.Column="2" Classes="tool" Command="{Binding CreateSchemaCommand}" ToolTip.Tip="Create schema">
+                <PathIcon Data="{StaticResource Icon.Plus}" />
+            </Button>
+        </Grid>
+
+        <TextBlock
+            Grid.Row="3"
+            Margin="12"
+            Classes="muted"
+            IsVisible="{Binding !HasConnection}"
+            Text="Not connected. Open a connection from the Home tab."
+            TextWrapping="Wrap" />
+
+        <c:FlatTreeView
+            Name="SchemaTree"
+            Grid.Row="3"
+            Background="Transparent"
+            Indent="10"
+            IsVisible="{Binding ShowSchemas}"
+            ItemTemplate="{StaticResource NodeTemplate}"
+            Roots="{Binding Roots}"
+            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+            SelectedItem="{Binding SelectedNode, Mode=TwoWay}" />
+        <c:FlatTreeView
+            Name="AdminTree"
+            Grid.Row="3"
+            Background="Transparent"
+            Indent="10"
+            IsVisible="{Binding ShowAdmin}"
+            ItemTemplate="{StaticResource NodeTemplate}"
+            Roots="{Binding AdminRoots}" />
+    </Grid>
+</UserControl>

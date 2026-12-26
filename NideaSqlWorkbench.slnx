@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/NideaSqlWorkbench/NideaSqlWorkbench.csproj" />
+  <Project Path="src/NideaSqlWorkbench.Core/NideaSqlWorkbench.Core.csproj" />
+  <Project Path="src/AvaloniaEdit/AvaloniaEdit.csproj" />
+  <Project Path="tests/NideaSqlWorkbench.Tests/NideaSqlWorkbench.Tests.csproj" />
+</Solution>

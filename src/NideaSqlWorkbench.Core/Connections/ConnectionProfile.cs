@@ -1,0 +1,47 @@
+using System.Text.Json.Serialization;
+
+namespace NideaSqlWorkbench.Core.Connections;
+
+public enum SslMode { None, Preferred, Required, VerifyCA, VerifyFull }
+
+/// <summary>A saved connection: where the server is and how to log in. The password is kept in the system keyring, never here.</summary>
+public sealed class ConnectionProfile
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+    public string Name { get; set; } = "New Connection";
+    /// <summary>Optional group the home screen files it under (Workbench's "Group/Name" names become this).</summary>
+    public string Group { get; set; } = "";
+    public string Host { get; set; } = "127.0.0.1";
+    public int Port { get; set; } = 3306;
+    public string User { get; set; } = "root";
+    public string DefaultSchema { get; set; } = "";
+    public SslMode Ssl { get; set; } = SslMode.Preferred;
+    public string SslCa { get; set; } = "";
+    public string SslCert { get; set; } = "";
+    public string SslKey { get; set; } = "";
+    /// <summary>Remember the password in the keyring (otherwise asked on each connect).</summary>
+    public bool SavePassword { get; set; } = true;
+    public int ConnectTimeoutSeconds { get; set; } = 15;
+    public string SqlMode { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public DateTime? LastConnected { get; set; }
+    public string LastServerVersion { get; set; } = "";
+    /// <summary>The schema last used in the SQL editor, to reopen there.</summary>
+    public string LastSchema { get; set; } = "";
+
+    // SSH tunnel (phase 2: stored now so profiles don't change shape later)
+    public bool UseSsh { get; set; }
+    public string SshHost { get; set; } = "";
+    public int SshPort { get; set; } = 22;
+    public string SshUser { get; set; } = "";
+    public string SshKeyFile { get; set; } = "";
+
+    [JsonIgnore]
+    public string Summary => $"{User}@{Host}:{Port}";
+
+    /// <summary>The keyring key for this connection's password.</summary>
+    [JsonIgnore]
+    public string SecretKey => $"{Host}:{Port}/{User}";
+
+    public ConnectionProfile Clone() => (ConnectionProfile)MemberwiseClone();
+}

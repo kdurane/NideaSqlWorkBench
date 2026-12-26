@@ -1,0 +1,69 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.ServerStatusView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:NideaSqlWorkbench.Controls"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:ServerStatusViewModel"
+    Background="{DynamicResource AppWindowBackgroundBrush}">
+    <UserControl.Resources>
+        <DataTemplate x:Key="InfoTemplate" x:DataType="vm:InfoLine">
+            <Grid Margin="0,1" ColumnDefinitions="160,*">
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding Label}" />
+                <SelectableTextBlock Grid.Column="1" FontSize="12" Text="{Binding Value}" TextWrapping="Wrap" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <ScrollViewer>
+        <StackPanel Margin="20,16" Spacing="16">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="title" Text="Server Status" />
+                    <TextBlock Classes="muted" Text="{Binding Uptime, StringFormat='Running for {0}'}" />
+                </StackPanel>
+                <ToggleButton Grid.Column="1" VerticalAlignment="Center" Content="Live" IsChecked="{Binding IsRunning}" ToolTip.Tip="Sample once a second" />
+            </Grid>
+            <TextBlock Classes="error" Text="{Binding Error}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,16,*,16,*">
+                <Border Padding="12" Background="{DynamicResource AppPanelBackgroundBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="header" Text="SERVER" />
+                        <ItemsControl ItemTemplate="{StaticResource InfoTemplate}" ItemsSource="{Binding Info}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Padding="12" Background="{DynamicResource AppPanelBackgroundBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="header" Text="FEATURES" />
+                        <ItemsControl ItemTemplate="{StaticResource InfoTemplate}" ItemsSource="{Binding Features}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="4" Padding="12" Background="{DynamicResource AppPanelBackgroundBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="header" Text="DIRECTORIES AND LOGS" />
+                        <ItemsControl ItemTemplate="{StaticResource InfoTemplate}" ItemsSource="{Binding Directories}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Charts}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:StatSeries">
+                        <Border Width="300" Margin="0,0,14,14" Padding="12,10" Background="{DynamicResource AppPanelBackgroundBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Classes="header" Text="{Binding Title}" />
+                                    <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Text="{Binding Current}" />
+                                </Grid>
+                                <c:Sparkline Height="70" Stroke="{DynamicResource AppAccentBrush}" Values="{Binding Values}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

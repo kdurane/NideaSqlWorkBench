@@ -1,0 +1,28 @@
+namespace NideaSqlWorkbench.Controls;
+
+public enum GridRowState : byte { Normal, Modified, Inserted, Deleted }
+
+/// <summary>What a <see cref="DataGridView"/> shows: rows (already sorted/filtered by the source) of cells.</summary>
+public interface IGridSource
+{
+    int RowCount { get; }
+    int ColumnCount { get; }
+    string ColumnHeader(int column);
+    /// <summary>Shown under the name in the header tooltip (type, table).</summary>
+    string ColumnDetail(int column);
+    bool IsRightAligned(int column);
+    object? GetValue(int row, int column);
+    string FormatValue(object? value);
+    GridRowState GetRowState(int row);
+    bool IsCellModified(int row, int column);
+
+    bool CanEdit { get; }
+    /// <summary>Sets a cell from the text typed (or null for NULL). Returns false if the text isn't valid.</summary>
+    bool TrySetValue(int row, int column, string? text);
+
+    /// <summary>Sorts by a column: +1 ascending, -1 descending, 0 back to the original order.</summary>
+    void Sort(int column, int direction);
+
+    /// <summary>Raised when rows or cells change; the grid redraws.</summary>
+    event Action? Changed;
+}

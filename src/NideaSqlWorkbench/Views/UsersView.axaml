@@ -1,0 +1,141 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.UsersView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:UsersViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <Grid ColumnDefinitions="260,Auto,*">
+        <!--  Accounts  -->
+        <DockPanel>
+            <Border Classes="toolbar" DockPanel.Dock="Top">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBox Classes="compact" Text="{Binding Filter}" PlaceholderText="Filter accounts" />
+                    <Button Grid.Column="1" Classes="tool" Command="{Binding AddAccountCommand}" ToolTip.Tip="Add an account">
+                        <PathIcon Data="{StaticResource Icon.Plus}" />
+                    </Button>
+                    <Button Grid.Column="2" Classes="tool" Command="{Binding DeleteAccountCommand}" ToolTip.Tip="Delete the selected account">
+                        <PathIcon Data="{StaticResource Icon.Minus}" />
+                    </Button>
+                </Grid>
+            </Border>
+            <ListBox Background="Transparent" ItemsSource="{Binding Accounts}" SelectedItem="{Binding Selected}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:UserAccount">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Width="13" Height="13" Data="{StaticResource Icon.User}" />
+                            <TextBlock Text="{Binding Display}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+        <GridSplitter Grid.Column="1" Width="1" ResizeDirection="Columns" />
+
+        <!--  The selected account  -->
+        <DockPanel Grid.Column="2" IsVisible="{Binding HasAccount}">
+            <Border Padding="10,6" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" DockPanel.Dock="Bottom">
+                <Grid ColumnDefinitions="*,Auto">
+                    <SelectableTextBlock VerticalAlignment="Center" Classes="error" Text="{Binding Error}" TextWrapping="Wrap" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Button Classes="dialog" Command="{Binding RevertCommand}" Content="Revert" />
+                        <Button Classes="dialog accent" Command="{Binding ApplyCommand}" Content="Apply" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <TabControl Classes="results">
+                <TabItem Header="Login">
+                    <Grid Margin="16,12" ColumnDefinitions="Auto,260,16,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Classes="form" VerticalAlignment="Top">
+                        <TextBlock Text="Login Name" />
+                        <TextBox Grid.Column="1" Classes="compact" Text="{Binding UserName}" />
+                        <TextBlock Grid.Column="3" Classes="muted" FontSize="12" Text="The name the account logs in with." />
+                        <TextBlock Grid.Row="1" Text="Limit to Hosts Matching" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding Host}" />
+                        <TextBlock Grid.Row="1" Grid.Column="3" Classes="muted" FontSize="12" Text="% and _ are wildcards; % allows any host, localhost only local connections." TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="2" Text="Password" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding Password}" />
+                        <TextBlock Grid.Row="2" Grid.Column="3" Classes="muted" FontSize="12" Text="Leave empty to keep the current password." />
+                        <TextBlock Grid.Row="3" Text="Confirm Password" />
+                        <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding ConfirmPassword}" />
+                        <TextBlock Grid.Row="4" Text="Authentication" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Classes="muted" Text="{Binding AuthPlugin}" />
+                    </Grid>
+                </TabItem>
+                <TabItem Header="Account Limits">
+                    <Grid Margin="16,12" ColumnDefinitions="Auto,120,16,*" RowDefinitions="Auto,Auto,Auto,Auto" Classes="form" VerticalAlignment="Top">
+                        <TextBlock Text="Max. Queries per hour" />
+                        <NumericUpDown Grid.Column="1" Minimum="0" Value="{Binding MaxQueries}" FormatString="0" />
+                        <TextBlock Grid.Row="1" Text="Max. Updates per hour" />
+                        <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="0" Value="{Binding MaxUpdates}" FormatString="0" />
+                        <TextBlock Grid.Row="2" Text="Max. Connections per hour" />
+                        <NumericUpDown Grid.Row="2" Grid.Column="1" Minimum="0" Value="{Binding MaxConnections}" FormatString="0" />
+                        <TextBlock Grid.Row="3" Text="Concurrent Connections" />
+                        <NumericUpDown Grid.Row="3" Grid.Column="1" Minimum="0" Value="{Binding MaxUserConnections}" FormatString="0" />
+                        <TextBlock Grid.Column="3" Grid.RowSpan="4" Classes="muted" FontSize="12" Text="0 means no limit." />
+                    </Grid>
+                </TabItem>
+                <TabItem Header="Administrative Roles">
+                    <DockPanel Margin="12,8">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                            <Button Command="{Binding SelectDbaCommand}" Content="All (DBA)" />
+                            <Button Command="{Binding SelectNoGlobalCommand}" Content="None" />
+                            <TextBlock VerticalAlignment="Center" Classes="muted" FontSize="12" Text="Global privileges: they apply to every schema." />
+                        </StackPanel>
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding Privileges}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PrivilegeItem">
+                                        <CheckBox Width="240" Content="{Binding Name}" IsChecked="{Binding IsChecked}" ToolTip.Tip="{Binding Description}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Schema Privileges">
+                    <Grid Margin="12,8" ColumnDefinitions="*,16,320">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                                <TextBlock VerticalAlignment="Center" Classes="header" Text="GRANTED ON SCHEMAS" />
+                                <Button Command="{Binding RemoveSchemaGrantCommand}" Content="Revoke Selected" />
+                            </StackPanel>
+                            <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding SchemaGrants}" SelectedItem="{Binding SelectedGrant}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Width="160" x:DataType="vm:SchemaGrant" Binding="{Binding Schema}" Header="Schema" />
+                                    <DataGridTextColumn Width="*" x:DataType="vm:SchemaGrant" Binding="{Binding Privileges}" Header="Privileges" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <DockPanel Grid.Column="2">
+                            <StackPanel DockPanel.Dock="Top" Spacing="6">
+                                <TextBlock Classes="header" Text="ADD OR CHANGE A SCHEMA GRANT" />
+                                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding SchemaNames}" PlaceholderText="Schema" SelectedItem="{Binding NewGrantSchema}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Command="{Binding SelectAllSchemaPrivilegesCommand}" Content="Select All" />
+                                    <Button Classes="accent" Command="{Binding AddSchemaGrantCommand}" Content="Add / Update" />
+                                </StackPanel>
+                            </StackPanel>
+                            <ScrollViewer Margin="0,6,0,0">
+                                <ItemsControl ItemsSource="{Binding NewSchemaPrivileges}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PrivilegeItem">
+                                            <CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="Grants">
+                    <TextBox Margin="0" AcceptsReturn="True" BorderThickness="0" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True" Text="{Binding Grants}" VerticalContentAlignment="Top" />
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,410 @@
+using System.IO.Compression;
+using System.Text;
+using NideaSqlWorkbench.Core.Connections;
+using NideaSqlWorkbench.Core.Db;
+using NideaSqlWorkbench.Core.Sql;
+using MySqlConnector;
+
+namespace NideaSqlWorkbench.Core.Transfer;
+
+public enum DumpContent { StructureAndData, StructureOnly, DataOnly }
+
+public sealed class DumpOptions
+{
+    /// <summary>schema → tables to dump (empty list = every table and view of the schema).</summary>
+    public Dictionary<string, List<string>> Objects { get; init; } = [];
+    public DumpContent Content { get; init; } = DumpContent.StructureAndData;
+    public bool IncludeCreateSchema { get; init; } = true;
+    public bool IncludeRoutines { get; init; } = true;
+    public bool IncludeEvents { get; init; } = true;
+    public bool IncludeTriggers { get; init; } = true;
+    public bool AddDropStatements { get; init; } = true;
+    /// <summary>START TRANSACTION WITH CONSISTENT SNAPSHOT (a consistent dump of InnoDB tables without locking).</summary>
+    public bool SingleTransaction { get; init; } = true;
+    /// <summary>Rows go into one INSERT until it reaches this size.</summary>
+    public int MaxInsertBytes { get; init; } = 1024 * 1024;
+    public bool Compress { get; init; }
+    /// <summary>A single .sql file, or (if <see cref="SeparateFiles"/>) a folder with schema_table.sql files.</summary>
+    public required string OutputPath { get; init; }
+    public bool SeparateFiles { get; init; }
+}
+
+public sealed record DumpProgress(string Schema, string Object, long Rows, long TotalRowsEstimate, int ObjectIndex, int ObjectCount, long Bytes);
+
+/// <summary>
+/// Writes SQL dumps the way mysqldump does (so the mysql client, Workbench and our own restore can load them):
+/// version comments that set and restore session variables, DROP/CREATE, extended INSERTs, routines and triggers in
+/// DELIMITER blocks. Uses its own connection, reading tables in one consistent snapshot.
+/// </summary>
+public sealed class DumpWriter(ConnectionProfile profile, string? password)
+{
+    public async Task WriteAsync(DumpOptions options, IProgress<DumpProgress>? progress, CancellationToken ct)
+    {
+        var cs = ConnectionFactory.Build(profile, password, "");
+        cs.AllowZeroDateTime = true;
+        cs.ConvertZeroDateTime = false;
+        await using var conn = new MySqlConnection(cs.ConnectionString);
+        await conn.OpenAsync(ct);
+        await Exec(conn, "SET SESSION net_write_timeout = 600, SESSION net_read_timeout = 600, SESSION time_zone = '+00:00'", ct);
+        if (options.SingleTransaction)
+        {
+            await Exec(conn, "SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ", ct);
+            await Exec(conn, "START TRANSACTION WITH CONSISTENT SNAPSHOT", ct);
+        }
+
+        // what to dump, with row estimates for progress
+        var plan = new List<(string Schema, string Name, bool IsView, long Rows)>();
+        foreach (var (schema, tables) in options.Objects)
+        {
+            await using var cmd = new MySqlCommand("SELECT TABLE_NAME, TABLE_TYPE, TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = @s ORDER BY TABLE_TYPE = 'VIEW', TABLE_NAME", conn);
+            cmd.Parameters.AddWithValue("@s", schema);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var name = r.GetString(0);
+                if (tables.Count > 0 && !tables.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                plan.Add((schema, name, r.GetString(1) == "VIEW", r.IsDBNull(2) ? 0 : Convert.ToInt64(r.GetValue(2))));
+            }
+        }
+        var totalRows = plan.Where(p => !p.IsView).Sum(p => p.Rows);
+        long rowsDone = 0;
+        var index = 0;
+
+        if (options.SeparateFiles) Directory.CreateDirectory(options.OutputPath);
+        DumpFile? single = options.SeparateFiles ? null : await DumpFile.OpenAsync(options.OutputPath, options.Compress, conn.ServerVersion, ct);
+        try
+        {
+            foreach (var schemaGroup in plan.GroupBy(p => p.Schema))
+            {
+                var schema = schemaGroup.Key;
+
+                DumpFile? routinesFile = null;
+                if (single is not null)
+                {
+                    await WriteSchemaHeaderAsync(conn, single, schema, options, ct);
+                }
+
+                // tables, then views (views may use tables and each other)
+                var views = new List<string>();
+                foreach (var item in schemaGroup)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    index++;
+                    if (item.IsView) { views.Add(item.Name); continue; }
+                    var file = single ?? await DumpFile.OpenAsync(Path.Combine(options.OutputPath, Safe($"{schema}_{item.Name}.sql") + (options.Compress ? ".gz" : "")), options.Compress, conn.ServerVersion, ct);
+                    try
+                    {
+                        if (single is null) await file.WriteAsync($"USE {SqlQuote.Identifier(schema)};\n\n");
+                        progress?.Report(new DumpProgress(schema, item.Name, rowsDone, totalRows, index, plan.Count, file.Bytes));
+                        if (options.Content != DumpContent.DataOnly) await WriteTableStructureAsync(conn, file, schema, item.Name, options, ct);
+                        if (options.Content != DumpContent.StructureOnly)
+                            rowsDone = await WriteTableDataAsync(conn, file, schema, item.Name, options,
+                                n => progress?.Report(new DumpProgress(schema, item.Name, n, totalRows, index, plan.Count, file.Bytes)), rowsDone, ct);
+                        if (options.IncludeTriggers && options.Content != DumpContent.DataOnly) await WriteTriggersAsync(conn, file, schema, item.Name, ct);
+                    }
+                    finally
+                    {
+                        if (single is null) await file.DisposeAsync();
+                    }
+                }
+
+                if (options.Content != DumpContent.DataOnly)
+                {
+                    var target = single ?? (routinesFile = await DumpFile.OpenAsync(Path.Combine(options.OutputPath, Safe($"{schema}_routines.sql") + (options.Compress ? ".gz" : "")), options.Compress, conn.ServerVersion, ct));
+                    try
+                    {
+                        if (single is null) await target.WriteAsync($"USE {SqlQuote.Identifier(schema)};\n\n");
+                        foreach (var v in await OrderViewsAsync(conn, schema, views, ct))
+                            await WriteViewAsync(conn, target, schema, v, options, ct);
+                        if (options.IncludeRoutines) await WriteRoutinesAsync(conn, target, schema, options, ct);
+                        if (options.IncludeEvents) await WriteEventsAsync(conn, target, schema, options, ct);
+                    }
+                    finally
+                    {
+                        if (routinesFile is not null) await routinesFile.DisposeAsync();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (single is not null) await single.DisposeAsync();
+        }
+        if (options.SingleTransaction) await Exec(conn, "COMMIT", CancellationToken.None);
+    }
+
+    private static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+
+    private static async Task Exec(MySqlConnection conn, string sql, CancellationToken ct)
+    {
+        await using var cmd = new MySqlCommand(sql, conn);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<List<object?[]>> Rows(MySqlConnection conn, string sql, CancellationToken ct, params (string, object)[] args)
+    {
+        await using var cmd = new MySqlCommand(sql, conn);
+        foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<object?[]>();
+        while (await r.ReadAsync(ct))
+        {
+            var row = new object?[r.FieldCount];
+            for (var i = 0; i < row.Length; i++) row[i] = r.IsDBNull(i) ? null : r.GetValue(i);
+            list.Add(row);
+        }
+        return list;
+    }
+
+    private static async Task WriteSchemaHeaderAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, CancellationToken ct)
+    {
+        await f.WriteAsync($"--\n-- Current Database: {SqlQuote.Identifier(schema)}\n--\n\n");
+        if (o.IncludeCreateSchema)
+        {
+            var create = await Rows(conn, $"SHOW CREATE DATABASE {SqlQuote.Identifier(schema)}", ct);
+            var sql = create.Count > 0 ? create[0][1] as string ?? "" : "";
+            sql = sql.Replace("CREATE DATABASE ", "CREATE DATABASE /*!32312 IF NOT EXISTS*/ ");
+            await f.WriteAsync(sql + ";\n\n");
+        }
+        await f.WriteAsync($"USE {SqlQuote.Identifier(schema)};\n\n");
+    }
+
+    private static async Task WriteTableStructureAsync(MySqlConnection conn, DumpFile f, string schema, string table, DumpOptions o, CancellationToken ct)
+    {
+        var rows = await Rows(conn, $"SHOW CREATE TABLE {SqlQuote.Qualified(schema, table)}", ct);
+        var create = rows.Count > 0 ? rows[0][1] as string ?? "" : "";
+        await f.WriteAsync($"--\n-- Table structure for table {SqlQuote.Identifier(table)}\n--\n\n");
+        if (o.AddDropStatements) await f.WriteAsync($"DROP TABLE IF EXISTS {SqlQuote.Identifier(table)};\n");
+        await f.WriteAsync("/*!40101 SET @saved_cs_client     = @@character_set_client */;\n/*!40101 SET character_set_client = utf8mb4 */;\n");
+        await f.WriteAsync(create + ";\n/*!40101 SET character_set_client = @saved_cs_client */;\n\n");
+    }
+
+    private static async Task<long> WriteTableDataAsync(MySqlConnection conn, DumpFile f, string schema, string table, DumpOptions o,
+        Action<long> report, long rowsBefore, CancellationToken ct)
+    {
+        // generated columns can't be inserted: name the others
+        var cols = await Rows(conn,
+            "SELECT COLUMN_NAME, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t ORDER BY ORDINAL_POSITION",
+            ct, ("@s", schema), ("@t", table));
+        var insertable = cols.Where(c => !((c[1] as string ?? "").Contains("GENERATED", StringComparison.OrdinalIgnoreCase) ||
+                                            (c[1] as string ?? "").Contains("VIRTUAL", StringComparison.OrdinalIgnoreCase) ||
+                                            (c[1] as string ?? "").Contains("PERSISTENT", StringComparison.OrdinalIgnoreCase) ||
+                                            (c[1] as string ?? "").Contains("STORED", StringComparison.OrdinalIgnoreCase)))
+            .Select(c => (string)c[0]!).ToList();
+        if (insertable.Count == 0) return rowsBefore;
+        var allColumns = insertable.Count == cols.Count;
+        var columnList = allColumns ? "" : $" ({string.Join(", ", insertable.Select(SqlQuote.Identifier))})";
+        var select = allColumns ? "*" : string.Join(", ", insertable.Select(SqlQuote.Identifier));
+
+        var q = SqlQuote.Identifier(table);
+        await f.WriteAsync($"--\n-- Dumping data for table {q}\n--\n\n");
+        await f.WriteAsync($"LOCK TABLES {q} WRITE;\n/*!40000 ALTER TABLE {q} DISABLE KEYS */;\n");
+
+        await using var cmd = new MySqlCommand($"SELECT {select} FROM {SqlQuote.Qualified(schema, table)}", conn);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var prefix = $"INSERT INTO {q}{columnList} VALUES ";
+        var sb = new StringBuilder();
+        long rows = 0;
+        var lastReport = Environment.TickCount64;
+        while (await r.ReadAsync(ct))
+        {
+            sb.Append(sb.Length == 0 ? prefix : ",");
+            sb.Append('(');
+            for (var i = 0; i < r.FieldCount; i++)
+            {
+                if (i > 0) sb.Append(',');
+                object? v;
+                try { v = r.IsDBNull(i) ? null : r.GetValue(i); }
+                catch (Exception e) when (e is InvalidCastException or FormatException) { v = r.GetString(i); }
+                sb.Append(v is MySqlDateTime md ? (md.IsValidDateTime ? SqlQuote.Literal(md.GetDateTime()) : $"'{md.Year:0000}-{md.Month:00}-{md.Day:00} {md.Hour:00}:{md.Minute:00}:{md.Second:00}'") : SqlQuote.Literal(v));
+            }
+            sb.Append(')');
+            rows++;
+            if (sb.Length >= o.MaxInsertBytes)
+            {
+                sb.Append(";\n");
+                await f.WriteAsync(sb.ToString());
+                sb.Clear();
+            }
+            if (Environment.TickCount64 - lastReport > 250)
+            {
+                report(rowsBefore + rows);
+                lastReport = Environment.TickCount64;
+            }
+        }
+        if (sb.Length > 0)
+        {
+            sb.Append(";\n");
+            await f.WriteAsync(sb.ToString());
+        }
+        await f.WriteAsync($"/*!40000 ALTER TABLE {q} ENABLE KEYS */;\nUNLOCK TABLES;\n\n");
+        report(rowsBefore + rows);
+        return rowsBefore + rows;
+    }
+
+    private static async Task WriteTriggersAsync(MySqlConnection conn, DumpFile f, string schema, string table, CancellationToken ct)
+    {
+        var triggers = await Rows(conn, "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = @s AND EVENT_OBJECT_TABLE = @t ORDER BY ACTION_ORDER",
+            ct, ("@s", schema), ("@t", table));
+        foreach (var t in triggers)
+        {
+            var name = (string)t[0]!;
+            var create = await Rows(conn, $"SHOW CREATE TRIGGER {SqlQuote.Qualified(schema, name)}", ct);
+            if (create.Count == 0) continue;
+            await f.WriteAsync($"DELIMITER ;;\n/*!50003 {create[0][2]} */;;\nDELIMITER ;\n\n");
+        }
+    }
+
+    private static async Task<List<string>> OrderViewsAsync(MySqlConnection conn, string schema, List<string> views, CancellationToken ct)
+    {
+        if (views.Count < 2) return views;
+        var defs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in await Rows(conn, "SELECT TABLE_NAME, VIEW_DEFINITION FROM information_schema.VIEWS WHERE TABLE_SCHEMA = @s", ct, ("@s", schema)))
+            defs[(string)r[0]!] = r[1] as string ?? "";
+        // a view comes after the views it mentions
+        var ordered = new List<string>();
+        var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Visit(string v)
+        {
+            if (ordered.Contains(v, StringComparer.OrdinalIgnoreCase) || !visiting.Add(v)) return;
+            var def = defs.GetValueOrDefault(v, "");
+            foreach (var other in views)
+                if (!other.Equals(v, StringComparison.OrdinalIgnoreCase) && def.Contains("`" + other + "`", StringComparison.OrdinalIgnoreCase))
+                    Visit(other);
+            ordered.Add(v);
+        }
+        foreach (var v in views) Visit(v);
+        return ordered;
+    }
+
+    private static async Task WriteViewAsync(MySqlConnection conn, DumpFile f, string schema, string view, DumpOptions o, CancellationToken ct)
+    {
+        var create = await Rows(conn, $"SHOW CREATE VIEW {SqlQuote.Qualified(schema, view)}", ct);
+        if (create.Count == 0) return;
+        var q = SqlQuote.Identifier(view);
+        await f.WriteAsync($"--\n-- View {q}\n--\n\n");
+        if (o.AddDropStatements) await f.WriteAsync($"/*!50001 DROP VIEW IF EXISTS {q}*/;\n/*!50001 DROP TABLE IF EXISTS {q}*/;\n");
+        await f.WriteAsync($"/*!50001 {SqlNames.StripSchema(create[0][1] as string ?? "", schema)} */;\n\n");
+    }
+
+    private static async Task WriteRoutinesAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, CancellationToken ct)
+    {
+        var routines = await Rows(conn, "SELECT ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = @s ORDER BY ROUTINE_TYPE, ROUTINE_NAME", ct, ("@s", schema));
+        if (routines.Count == 0) return;
+        await f.WriteAsync("--\n-- Routines\n--\n\n");
+        foreach (var r in routines)
+        {
+            var name = (string)r[0]!;
+            var type = (string)r[1]!;
+            var create = await Rows(conn, $"SHOW CREATE {type} {SqlQuote.Qualified(schema, name)}", ct);
+            if (create.Count == 0 || create[0][2] is not string body) continue;   // body is NULL without privileges
+            if (o.AddDropStatements) await f.WriteAsync($"/*!50003 DROP {type} IF EXISTS {SqlQuote.Identifier(name)} */;\n");
+            await f.WriteAsync($"DELIMITER ;;\n{body} ;;\nDELIMITER ;\n\n");
+        }
+    }
+
+    private static async Task WriteEventsAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, CancellationToken ct)
+    {
+        var events = await Rows(conn, "SELECT EVENT_NAME FROM information_schema.EVENTS WHERE EVENT_SCHEMA = @s ORDER BY EVENT_NAME", ct, ("@s", schema));
+        if (events.Count == 0) return;
+        await f.WriteAsync("--\n-- Events\n--\n\n");
+        foreach (var e in events)
+        {
+            var name = (string)e[0]!;
+            var create = await Rows(conn, $"SHOW CREATE EVENT {SqlQuote.Qualified(schema, name)}", ct);
+            if (create.Count == 0) continue;
+            if (o.AddDropStatements) await f.WriteAsync($"/*!50106 DROP EVENT IF EXISTS {SqlQuote.Identifier(name)} */;\n");
+            await f.WriteAsync($"DELIMITER ;;\n/*!50106 {create[0][3]} */ ;;\nDELIMITER ;\n\n");
+        }
+    }
+
+    /// <summary>One output file with mysqldump's header and footer.</summary>
+    private sealed class DumpFile : IAsyncDisposable
+    {
+        private readonly Stream _stream;
+        private readonly CountingStream _counter;
+        private readonly StreamWriter _writer;
+
+        private DumpFile(Stream stream, CountingStream counter)
+        {
+            _stream = stream;
+            _counter = counter;
+            _writer = new StreamWriter(stream, new UTF8Encoding(false), 1 << 16);
+        }
+
+        public long Bytes => _counter.Count;
+
+        public static async Task<DumpFile> OpenAsync(string path, bool compress, string serverVersion, CancellationToken ct)
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+            var counter = new CountingStream(fs);
+            Stream s = compress ? new GZipStream(counter, CompressionLevel.Fastest) : counter;
+            var f = new DumpFile(s, counter);
+            await f.WriteAsync($"""
+                -- Nidea SQL Workbench dump
+                -- Server version: {serverVersion}
+                -- Dumped: {DateTime.Now:yyyy-MM-dd HH:mm:ss}
+
+                /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+                /*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+                /*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+                /*!40101 SET NAMES utf8mb4 */;
+                /*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+                /*!40103 SET TIME_ZONE='+00:00' */;
+                /*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+                /*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+                /*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+                /*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+
+
+                """);
+            _ = ct;
+            return f;
+        }
+
+        public Task WriteAsync(string text) => _writer.WriteAsync(text);
+
+        public async ValueTask DisposeAsync()
+        {
+            await _writer.WriteAsync("""
+                /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
+                /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+                /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
+                /*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
+                /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+                /*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
+                /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+                /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+
+                -- Dump completed
+
+                """);
+            await _writer.FlushAsync();
+            await _writer.DisposeAsync();
+            await _stream.DisposeAsync();
+        }
+    }
+}
+
+/// <summary>Counts bytes going through (for progress).</summary>
+internal sealed class CountingStream(Stream inner) : Stream
+{
+    public long Count { get; private set; }
+    public override bool CanRead => inner.CanRead;
+    public override bool CanSeek => false;
+    public override bool CanWrite => inner.CanWrite;
+    public override long Length => inner.Length;
+    public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
+    public override void Flush() => inner.Flush();
+    public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
+    public override int Read(byte[] buffer, int offset, int count) { var n = inner.Read(buffer, offset, count); Count += n; return n; }
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { var n = await inner.ReadAsync(buffer, ct); Count += n; return n; }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) { inner.Write(buffer, offset, count); Count += count; }
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) { await inner.WriteAsync(buffer, ct); Count += buffer.Length; }
+    protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+    public override async ValueTask DisposeAsync() { await inner.DisposeAsync(); await base.DisposeAsync(); }
+}

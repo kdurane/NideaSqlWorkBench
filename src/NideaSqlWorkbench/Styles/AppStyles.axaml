@@ -1,0 +1,186 @@
+<!--  App-wide looks, picked by class: toolbars, flat icon buttons, muted text, panel headers.  -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:NideaSqlWorkbench.Controls">
+    <Style Selector="Window">
+        <Setter Property="Background" Value="{DynamicResource AppWindowBackgroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AppForegroundBrush}" />
+        <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+    </Style>
+
+    <!--  A toolbar strip along the top of a panel or document.  -->
+    <Style Selector="Border.toolbar">
+        <Setter Property="Background" Value="{DynamicResource AppToolbarBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="MinHeight" Value="30" />
+    </Style>
+    <Style Selector="Border.toolbar Separator, StackPanel.toolbar Separator">
+        <Setter Property="Width" Value="1" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Margin" Value="4,0" />
+        <Setter Property="Background" Value="{DynamicResource AppBorderBrush}" />
+    </Style>
+
+    <!--  Flat icon buttons (toolbars).  -->
+    <Style Selector="Button.tool, ToggleButton.tool, SplitButton.tool">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="MinWidth" Value="26" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Foreground" Value="{DynamicResource IconForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tool:pointerover /template/ ContentPresenter, ToggleButton.tool:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AppHoverBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.tool:checked /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+    </Style>
+    <Style Selector="Button.tool:disabled /template/ ContentPresenter, ToggleButton.tool:disabled /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.tool:disabled PathIcon, ToggleButton.tool:disabled PathIcon">
+        <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <Style Selector="Button.tool PathIcon, ToggleButton.tool PathIcon">
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
+    </Style>
+    <Style Selector="Button.tool TextBlock, ToggleButton.tool TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="PathIcon.run">
+        <Setter Property="Foreground" Value="{DynamicResource IconRunBrush}" />
+    </Style>
+    <Style Selector="PathIcon.stop">
+        <Setter Property="Foreground" Value="{DynamicResource IconStopBrush}" />
+    </Style>
+    <Style Selector="PathIcon.good">
+        <Setter Property="Foreground" Value="{DynamicResource IconGoodBrush}" />
+    </Style>
+    <Style Selector="PathIcon.small">
+        <Setter Property="Width" Value="14" />
+        <Setter Property="Height" Value="14" />
+    </Style>
+
+    <Style Selector="TextBlock.muted">
+        <Setter Property="Foreground" Value="{DynamicResource AppMutedForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.header">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource AppMutedForegroundBrush}" />
+        <Setter Property="LetterSpacing" Value="0.5" />
+    </Style>
+    <Style Selector="TextBlock.title">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="FontWeight" Value="Light" />
+    </Style>
+    <Style Selector="TextBlock.error">
+        <Setter Property="Foreground" Value="{DynamicResource AppErrorBrush}" />
+    </Style>
+
+    <!--  Section heading inside a panel (Navigator's "SCHEMAS", "ADMINISTRATION").  -->
+    <Style Selector="Border.sectionHeader">
+        <Setter Property="Background" Value="{DynamicResource AppHeaderBackgroundBrush}" />
+        <Setter Property="Padding" Value="8,4" />
+    </Style>
+
+    <!--  Compact inputs  -->
+    <Style Selector="TextBox.compact">
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Padding" Value="6,3" />
+    </Style>
+    <Style Selector="ComboBox.compact">
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Padding" Value="6,2" />
+    </Style>
+
+    <!--  Forms: label + field rows  -->
+    <Style Selector="Grid.form > TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,0,12,0" />
+    </Style>
+    <Style Selector="Grid.form > :is(Control)">
+        <Setter Property="Margin" Value="0,3" />
+    </Style>
+
+    <Style Selector="Button.accent">
+        <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AppAccentForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.dialog">
+        <Setter Property="MinWidth" Value="80" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="GridSplitter">
+        <Setter Property="Background" Value="{DynamicResource AppBorderBrush}" />
+        <Setter Property="MinWidth" Value="1" />
+        <Setter Property="MinHeight" Value="1" />
+    </Style>
+    <Style Selector="TabControl.results TabItem">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Padding" Value="10,2" />
+    </Style>
+    <Style Selector="TabControl.results">
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="TabControl.results TabItem /template/ Border#PART_SelectedPipe">
+        <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+    </Style>
+
+    <!--
+        The result grid's look (Controls/DataGridView draws it): rows alternate, the row under the pointer lights up,
+        NULL is muted italic text with no cell background of its own. Change the look here, not in the control.
+    -->
+    <Style Selector="c|DataGridView">
+        <Setter Property="Background" Value="{DynamicResource GridBackgroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AppForegroundBrush}" />
+        <Setter Property="RowBackground" Value="{DynamicResource GridBackgroundBrush}" />
+        <Setter Property="AlternateRowBackground" Value="{DynamicResource GridAltRowBrush}" />
+        <Setter Property="HoverRowBackground" Value="{DynamicResource GridHoverRowBrush}" />
+        <Setter Property="SelectionBackground" Value="{DynamicResource GridSelectionBrush}" />
+        <Setter Property="CurrentCellBorderBrush" Value="{DynamicResource GridCurrentCellBrush}" />
+        <Setter Property="GridLineBrush" Value="{DynamicResource GridLineBrush}" />
+        <Setter Property="HeaderBackground" Value="{DynamicResource GridHeaderBrush}" />
+        <Setter Property="HeaderForeground" Value="{DynamicResource GridHeaderForegroundBrush}" />
+        <Setter Property="NullForeground" Value="{DynamicResource GridNullBrush}" />
+        <Setter Property="ModifiedCellBackground" Value="{DynamicResource GridModifiedBrush}" />
+        <Setter Property="InsertedRowBackground" Value="{DynamicResource GridInsertedBrush}" />
+        <Setter Property="DeletedRowBackground" Value="{DynamicResource GridDeletedBrush}" />
+        <Setter Property="ShowVerticalGridLines" Value="True" />
+        <Setter Property="ShowHorizontalGridLines" Value="False" />
+    </Style>
+
+    <!--  Editable grids (table editor, users): compact rows.  -->
+    <Style Selector="DataGrid">
+        <Setter Property="RowHeight" Value="26" />
+        <Setter Property="GridLinesVisibility" Value="Horizontal" />
+        <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource GridLineBrush}" />
+        <Setter Property="Background" Value="{DynamicResource GridBackgroundBrush}" />
+        <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="DataGridColumnHeader">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Padding" Value="6,0" />
+    </Style>
+    <Style Selector="DataGridCell">
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="MinHeight" Value="24" />
+    </Style>
+    <Style Selector="DataGridCell CheckBox">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <!--  Headers of grids that don't sort: less padding (views set DataGridSortIconMinWidth to 0 so short headers fit).  -->
+    <Style Selector="DataGrid[CanUserSortColumns=False] DataGridColumnHeader">
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+
+</Styles>
