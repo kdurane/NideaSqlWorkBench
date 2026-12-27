@@ -8,11 +8,16 @@ public static class ObjectScript
 {
     public static readonly string[] Types = ["VIEW", "PROCEDURE", "FUNCTION", "TRIGGER", "EVENT"];
 
-    /// <summary>SHOW CREATE output → the DDL the editor shows.</summary>
+    /// <summary>
+    /// SHOW CREATE output → the DDL the editor shows. A view's text is the server's own (it rewrites it, every name
+    /// schema-qualified), so the schema goes from its names. A routine's, trigger's or event's text is the user's own
+    /// code and stays exactly as written, `schema`.`name` included (as Workbench shows it): Apply of an unchanged one
+    /// puts back the very same text.
+    /// </summary>
     public static string ForDisplay(string create, string type, string schema)
     {
-        var sql = SqlNames.StripSchema(create.Trim().TrimEnd(';'), schema);
-        return Layout(sql, type);
+        var sql = create.Trim().TrimEnd(';');
+        return Layout(type == "VIEW" ? SqlNames.StripSchema(sql, schema) : sql, type);
     }
 
     /// <summary>
@@ -49,10 +54,12 @@ public static class ObjectScript
                 else text = text.ToUpperInvariant();
                 head.Add("    " + text);
             }
-            var viewLine = create[tokens[viewAt].Start..tokens[asAt].End];
+            // the keywords in capitals, the name exactly as written (a text replace of "view" once renamed
+            // `stock_view` to `stock_VIEW`, and Apply then dropped the original)
+            var name = create[tokens[viewAt].End..tokens[asAt].Start].Trim();
             var select = SqlFormatter.Format(create[tokens[asAt].End..].Trim());
             var body = string.Join('\n', select.Split('\n').Select(l => "    " + l));
-            return string.Join('\n', head) + "\n" + viewLine.Replace("view", "VIEW").Replace(" as", " AS") + "\n" + body;
+            return string.Join('\n', head) + "\nVIEW " + name + " AS\n" + body;
         }
         if (create.Contains('\n')) return create;
         var begin = SqlLexer.Tokenize(create).FirstOrDefault(t => t.Kind == SqlTokenKind.Word && t.Text(create).Equals("BEGIN", StringComparison.OrdinalIgnoreCase));

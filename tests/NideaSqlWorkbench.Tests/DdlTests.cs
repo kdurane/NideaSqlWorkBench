@@ -60,6 +60,29 @@ public class DdlTests
     }
 
     [Fact]
+    public void MovingOneColumnRepositionsOnlyThatColumn()
+    {
+        // before: every column got a MODIFY … AFTER once any moved (long to review, and restating untouched columns)
+        var o = Original();
+        var moveUp = o with { Columns = [o.Columns[0], o.Columns[2], o.Columns[1]] };
+        Assert.Equal("""
+            ALTER TABLE `shop`.`t`
+              MODIFY COLUMN `old` int(11) NULL AFTER `id`
+            """, DdlGenerator.AlterTable(o, moveUp));
+        var toFirst = o with { Columns = [o.Columns[2], o.Columns[0], o.Columns[1]] };
+        Assert.Equal("""
+            ALTER TABLE `shop`.`t`
+              MODIFY COLUMN `old` int(11) NULL FIRST
+            """, DdlGenerator.AlterTable(o, toFirst));
+        // moved and renamed: one CHANGE with its position; an untouched column stays out of it
+        var renamedMoved = o with { Columns = [o.Columns[1] with { Name = "title" }, o.Columns[0], o.Columns[2]] };
+        Assert.Equal("""
+            ALTER TABLE `shop`.`t`
+              CHANGE COLUMN `name` `title` varchar(50) NULL DEFAULT NULL FIRST
+            """, DdlGenerator.AlterTable(o, renamedMoved));
+    }
+
+    [Fact]
     public void TableRenameAndComment()
     {
         var o = Original();

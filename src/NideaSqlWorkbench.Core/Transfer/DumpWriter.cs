@@ -108,7 +108,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                 usedNames.Add(routinesFile);
                 if (single is not null) await WriteSchemaHeaderAsync(conn, single, schema, options, ct);
 
-                // tables, then views (views may use tables and each other)
+                // tables first; views, routines and events after them (views may use tables, functions and each other)
                 var views = new List<string>();
                 foreach (var item in items)
                 {
@@ -142,9 +142,11 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                 try
                 {
                     if (single is null) await WriteSchemaHeaderAsync(conn, target, schema, options, ct);
+                    // routines before views: a view that calls a function can't be created until the function exists,
+                    // while a routine's body isn't checked when it's created (it may use views made after it)
+                    if (routines) await WriteRoutinesAsync(conn, target, schema, options, ct);
                     foreach (var v in await OrderViewsAsync(conn, schema, views, ct))
                         await WriteViewAsync(conn, target, schema, v, options, ct);
-                    if (routines) await WriteRoutinesAsync(conn, target, schema, options, ct);
                     if (events) await WriteEventsAsync(conn, target, schema, options, ct);
                 }
                 finally

@@ -235,6 +235,23 @@ public static class DdlGenerator
         return sb.ToString();
     }
 
+    /// <summary>The names in the longest subsequence the two orders share (the columns that needn't move).</summary>
+    private static HashSet<string> LongestCommonOrder(List<string> a, List<string> b)
+    {
+        var len = new int[a.Count + 1, b.Count + 1];
+        for (var i = a.Count - 1; i >= 0; i--)
+            for (var j = b.Count - 1; j >= 0; j--)
+                len[i, j] = a[i].Equals(b[j], StringComparison.OrdinalIgnoreCase) ? len[i + 1, j + 1] + 1 : Math.Max(len[i + 1, j], len[i, j + 1]);
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0, j = 0; i < a.Count && j < b.Count;)
+        {
+            if (a[i].Equals(b[j], StringComparison.OrdinalIgnoreCase)) { keep.Add(a[i]); i++; j++; }
+            else if (len[i + 1, j] > len[i, j + 1]) i++;
+            else j++;   // a tie keeps the earlier column in place: the one moved up past it is the one that moves
+        }
+        return keep;
+    }
+
     /// <summary>The ALTER TABLE (and RENAME) turning <paramref name="old"/> into <paramref name="now"/>; empty if they're the same.</summary>
     public static string AlterTable(TableDef old, TableDef now)
     {
@@ -261,7 +278,9 @@ public static class DdlGenerator
         var oldByName = old.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
         var oldOrder = old.Columns.Where(c => keptOriginals.Contains(c.Name)).Select(c => c.Name).ToList();
         var newOrderOfKept = now.Columns.Where(c => c.OriginalName is not null).Select(c => c.OriginalName!).ToList();
-        var orderChanged = !oldOrder.SequenceEqual(newOrderOfKept, StringComparer.OrdinalIgnoreCase);
+        // only the columns that moved get a position: the longest run kept in the same relative order stays put,
+        // the others go AFTER their new neighbour (one column moved → one AFTER, not a MODIFY of every column)
+        var stay = LongestCommonOrder(oldOrder, newOrderOfKept);
         string? previous = null;
         foreach (var c in now.Columns)
         {
@@ -272,9 +291,10 @@ public static class DdlGenerator
             {
                 var o = oldByName[c.OriginalName];
                 var changed = o with { OriginalName = c.OriginalName } != c;
-                if (changed || orderChanged)
+                var moved = !stay.Contains(c.OriginalName);
+                if (changed || moved)
                 {
-                    var pos = orderChanged ? position : "";
+                    var pos = moved ? position : "";
                     parts.Add(c.Name.Equals(c.OriginalName, StringComparison.Ordinal)
                         ? $"MODIFY COLUMN {c.Definition()}{pos}"
                         : $"CHANGE COLUMN {SqlQuote.Identifier(c.OriginalName)} {c.Definition()}{pos}");

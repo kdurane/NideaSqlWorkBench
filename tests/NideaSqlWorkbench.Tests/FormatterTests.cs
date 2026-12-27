@@ -74,6 +74,37 @@ public class ObjectScriptTests
         Assert.Equal("v", ObjectScript.ParseName(d, "VIEW"));
     }
 
+    [Theory]
+    [InlineData("stock_view")]
+    [InlineData("actionmessagebuttons_view")]
+    [InlineData("View_Of_Things")]
+    [InlineData("has as in it")]
+    public void ViewNameKeptExactly(string name)
+    {
+        // a text replace of "view" → "VIEW" once renamed `stock_view` to `stock_VIEW`: Apply then created the new name
+        // and dropped the original
+        var q = "`" + name + "`";
+        var d = ObjectScript.ForDisplay($"CREATE ALGORITHM=UNDEFINED DEFINER=`SYSUSER`@`%` SQL SECURITY DEFINER VIEW `shop`.{q} AS select 1 AS `a`", "VIEW", "shop");
+        Assert.Contains($"VIEW {q} AS", d);
+        Assert.Equal(name, ObjectScript.ParseName(d, "VIEW"));
+        var apply = ObjectScript.ForApply(d, "VIEW", name, mariaDb: true);
+        Assert.Single(apply);   // no DROP of a "renamed" original
+        Assert.DoesNotContain("DROP", apply[0]);
+    }
+
+    [Fact]
+    public void RoutineAndTriggerBodiesKeptExactly()
+    {
+        // the user's code, schema-qualified name included: Apply of an unchanged one must put back the same text
+        var trigger = "CREATE DEFINER=`SYSUSER`@`%` TRIGGER `MariaDB_practice`.`bom_AFTER_INSERT` AFTER INSERT ON `bom` FOR EACH ROW\n" +
+                      "BEGIN\ninsert into `MariaDB_practice`.log (a) values ('`MariaDB_practice`.x');\nEND";
+        Assert.Equal(trigger, ObjectScript.ForDisplay(trigger, "TRIGGER", "MariaDB_practice"));
+        Assert.Equal("bom_AFTER_INSERT", ObjectScript.ParseName(trigger, "TRIGGER"));
+        Assert.Equal(("AFTER", "INSERT"), ObjectScript.ParseTriggerTiming(trigger));
+        var proc = "CREATE DEFINER=`SYSUSER`@`%` PROCEDURE `p`()\nBEGIN\nUPDATE `MariaDB_practice`.`inventory` SET qty = 0;\nEND";
+        Assert.Equal(proc, ObjectScript.ForDisplay(proc, "PROCEDURE", "MariaDB_practice"));
+    }
+
     [Fact]
     public void TriggerTimingReadFromDdl()
     {

@@ -153,8 +153,13 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
     {
         Error = "";
         var statements = ObjectScript.ForApply(Document.Text, ObjectType, OriginalName, _connection.IsMariaDb);
-        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the SQL that will be run:", "Apply",
-                ObjectScript.AsScript(statements, Schema)))
+        // a rename drops the original: say so in words, not only in the SQL
+        var newName = ObjectScript.ParseName(Document.Text, ObjectType);
+        var message = OriginalName is not null && newName is not null && newName != OriginalName
+            ? $"This RENAMES the {ObjectType.ToLowerInvariant()} {OriginalName} to {newName}: {newName} is created and {OriginalName} is dropped. " +
+              "Anything that uses the old name will stop working.\n\nReview the SQL that will be run:"
+            : "Review the SQL that will be run:";
+        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", message, "Apply", ObjectScript.AsScript(statements, Schema)))
             return;
         IsBusy = true;
         var entry = _shell.Output.Add(_connection.Name, $"Apply {ObjectType.ToLowerInvariant()} {ParsedName}", "Running…", OutputStatus.Running);
