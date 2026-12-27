@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NideaSqlWorkbench.Core.Schema;
@@ -171,8 +172,77 @@ public sealed partial class ForeignKeyRow : ObservableObject
 }
 
 /// <summary>
-/// The table editor (Create Table / Alter Table): name and options, columns, indexes, foreign keys. Apply shows the
-/// generated CREATE or ALTER script for review, then runs it.
+/// A trigger in the table editor: its DDL in an editor document, kept until Apply. Name, timing and event are read from
+/// the DDL as it's typed (changing AFTER UPDATE to BEFORE DELETE moves it to that section).
+/// </summary>
+public sealed partial class TriggerRow : ObservableObject
+{
+    public TriggerRow(string? originalName, string ddl, string timing, string ev)
+    {
+        OriginalName = originalName;
+        ServerDdl = originalName is null ? "" : ddl;
+        Timing = timing;
+        Event = ev;
+        Document = new TextDocument(ddl);
+        Document.UndoStack.ClearAll();
+        Document.TextChanged += (_, _) => Parse();
+        Parse();
+    }
+
+    /// <summary>The trigger's name on the server, or null for one added here and not applied yet.</summary>
+    public string? OriginalName { get; private set; }
+    /// <summary>The DDL as on the server (what "changed" compares with).</summary>
+    public string ServerDdl { get; private set; }
+    public TextDocument Document { get; }
+    public string Timing { get; private set; }
+    public string Event { get; private set; }
+
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsChanged { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    /// <summary>Raised when the DDL's timing or event changed: the row belongs in another section.</summary>
+    public event Action<TriggerRow>? SectionChanged;
+
+    private void Parse()
+    {
+        var text = Document.Text;
+        Name = ObjectScript.ParseName(text, "TRIGGER") ?? OriginalName ?? "";
+        IsChanged = OriginalName is null || text != ServerDdl;
+        if (ObjectScript.ParseTriggerTiming(text) is { } te && (te.Timing != Timing || te.Event != Event))
+        {
+            (Timing, Event) = te;
+            SectionChanged?.Invoke(this);
+        }
+    }
+
+    /// <summary>After Apply put it in place: the server's name and DDL from now on.</summary>
+    public void Applied(string name, string serverDdl)
+    {
+        OriginalName = name;
+        ServerDdl = serverDdl;
+        if (Document.Text != serverDdl) Document.Text = serverDdl;
+        Parse();
+    }
+}
+
+/// <summary>One of the six trigger sections (BEFORE INSERT ... AFTER DELETE) and the triggers in it.</summary>
+public sealed class TriggerGroup(string timing, string ev)
+{
+    public string Timing { get; } = timing;
+    public string Event { get; } = ev;
+    public string Title => $"{Timing} {Event}";
+    public ObservableCollection<TriggerRow> Triggers { get; } = [];
+}
+
+/// <summary>
+/// The table editor (Create Table / Alter Table): name and options, columns, indexes, foreign keys, triggers. Apply shows
+/// the generated CREATE or ALTER script (and the trigger changes) for review, then runs it.
 /// </summary>
 public sealed partial class TableEditorViewModel : WorkbenchDocument
 {
@@ -204,15 +274,15 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     public ObservableCollection<ColumnRow> Columns { get; } = [];
     public ObservableCollection<IndexRow> Indexes { get; } = [];
     public ObservableCollection<ForeignKeyRow> ForeignKeys { get; } = [];
-    /// <summary>The table's triggers (as on the server: each is edited in its own tab, not by Apply here).</summary>
-    public ObservableCollection<TriggerInfo> Triggers { get; } = [];
+    /// <summary>The six trigger sections, each with its triggers (as edited: Apply puts them in place).</summary>
+    public IReadOnlyList<TriggerGroup> TriggerGroups { get; } =
+        [.. ObjectScript.TriggerEvents.SelectMany(e => ObjectScript.TriggerTimings.Select(t => new TriggerGroup(t, e)))];
+    /// <summary>Triggers on the server that were removed here: Apply drops them.</summary>
+    private readonly List<string> _droppedTriggers = [];
+    private IEnumerable<TriggerRow> AllTriggers => TriggerGroups.SelectMany(g => g.Triggers);
     public ObservableCollection<string> Engines { get; } = ["InnoDB", "Aria", "MyISAM", "MEMORY"];
     public ObservableCollection<string> Collations { get; } = [];
     public static IndexKind[] IndexKinds { get; } = Enum.GetValues<IndexKind>();
-    public static Avalonia.Data.Converters.IValueConverter TriggerNote { get; } = new Avalonia.Data.Converters.FuncValueConverter<bool, string>(isNew =>
-        isNew ? "Apply the new table first, then add its triggers." : "Each trigger opens in its own tab; Apply there puts it in place.");
-    public static Avalonia.Data.Converters.IValueConverter OneLine { get; } = new Avalonia.Data.Converters.FuncValueConverter<string?, string>(s =>
-        string.Join(' ', (s ?? "").Split((char[])['\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
     public static string[] FkActions { get; } = ["RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"];
     public static string[] CommonTypes { get; } =
     [
@@ -246,7 +316,29 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     public partial ForeignKeyRow? SelectedForeignKey { get; set; }
 
     [ObservableProperty]
-    public partial TriggerInfo? SelectedTrigger { get; set; }
+    public partial TriggerRow? SelectedTrigger { get; set; }
+
+    partial void OnSelectedTriggerChanged(TriggerRow? oldValue, TriggerRow? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is not null) newValue.IsSelected = true;
+    }
+
+    [ObservableProperty]
+    public partial bool WordWrap { get; set; }
+
+    /// <summary>What Apply is doing now, or what it did ("Applied 3 changes").</summary>
+    [ObservableProperty]
+    public partial string Status { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIdle))]
+    public partial bool IsBusy { get; set; }
+
+    public bool IsIdle => !IsBusy;
+
+    public Core.Completion.CompletionEngine Completion => _connection.Completion;
+    public bool AutoCompletion => _shell.Settings.AutoCompletion;
 
     [ObservableProperty]
     public partial string Error { get; set; } = "";
@@ -273,15 +365,21 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         try
         {
             await LoadListsAsync();
-            _connection.Schemas.Invalidate(Schema);
-            var s = await _connection.Schemas.GetSchemaAsync(Schema);
-            if (s.FindTable(table) is not { } t) { Error = $"Table {table} not found."; return; }
-            var def = TableDef.From(t, await _connection.Schemas.GetIndexesAsync(Schema, table), await _connection.Schemas.GetForeignKeysAsync(Schema, table),
-                await _connection.Schemas.GetColumnChecksAsync(Schema, table));
-            Show(def);
-            ShowTriggers(s);
+            if (await LoadTableAsync(table) is { } s) await LoadTriggersAsync(s);
         }
         catch (Exception e) { Error = e.Message; }
+    }
+
+    /// <summary>Reads the table's definition from the server and shows it (not the triggers). Null if it's gone.</summary>
+    private async Task<SchemaInfo?> LoadTableAsync(string table)
+    {
+        _connection.Schemas.Invalidate(Schema);
+        var s = await _connection.Schemas.GetSchemaAsync(Schema);
+        if (s.FindTable(table) is not { } t) { Error = $"Table {table} not found."; return null; }
+        var def = TableDef.From(t, await _connection.Schemas.GetIndexesAsync(Schema, table), await _connection.Schemas.GetForeignKeysAsync(Schema, table),
+            await _connection.Schemas.GetColumnChecksAsync(Schema, table));
+        Show(def);
+        return s;
     }
 
     private void Show(TableDef def)
@@ -314,68 +412,90 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         OnPropertyChanged(nameof(IsNew));
     }
 
-    private void ShowTriggers(SchemaInfo s)
+    /// <summary>Reads the table's triggers (their full DDL) from the server; changes not applied are dropped.</summary>
+    private async Task LoadTriggersAsync(SchemaInfo s)
     {
         var name = _original?.Name;
-        Triggers.Clear();
-        foreach (var tr in s.Triggers.Where(tr => tr.Table.Equals(name, StringComparison.OrdinalIgnoreCase))
-                     .OrderBy(tr => tr.Event).ThenBy(tr => tr.Timing == "BEFORE" ? 0 : 1).ThenBy(tr => tr.Name))
-            Triggers.Add(tr);
-    }
-
-    /// <summary>Reads the triggers again (after one was changed in its own tab).</summary>
-    [RelayCommand]
-    private async Task RefreshTriggers()
-    {
-        if (_original is null) return;
-        try
+        var selected = SelectedTrigger?.Name;
+        var rows = new List<TriggerRow>();
+        foreach (var tr in s.Triggers.Where(tr => tr.Table.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderBy(tr => tr.Name))
         {
-            _connection.Schemas.Invalidate(Schema);
-            ShowTriggers(await _connection.Schemas.GetSchemaAsync(Schema));
+            var ddl = ObjectScript.ForDisplay(await _connection.Schemas.GetCreateStatementAsync(Schema, tr.Name, "TRIGGER"), "TRIGGER", Schema);
+            rows.Add(new TriggerRow(tr.Name, ddl, tr.Timing.ToUpperInvariant(), tr.Event.ToUpperInvariant()));
         }
-        catch (Exception e) { Error = e.Message; }
+        SelectedTrigger = null;
+        foreach (var g in TriggerGroups) g.Triggers.Clear();
+        _droppedTriggers.Clear();
+        foreach (var row in rows) Place(row);
+        SelectedTrigger = AllTriggers.FirstOrDefault(r => r.Name == selected) ?? AllTriggers.FirstOrDefault();
     }
 
-    [RelayCommand]
-    private void AddTrigger()
+    /// <summary>Puts a trigger in its section, and moves it when its DDL's timing or event changes.</summary>
+    private void Place(TriggerRow row)
     {
-        if (_original is null) return;
-        var name = $"{_original.Name}_before_insert";
-        for (var n = 2; Triggers.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = $"{_original.Name}_before_insert_{n}";
-        _shell.OpenDocument(new ObjectEditorViewModel(_connection, _shell, Schema, "TRIGGER", null,
-            ObjectScript.Template("TRIGGER", name, _original.Name), savedEdited: true));
-    }
-
-    [RelayCommand]
-    private void EditTrigger(TriggerInfo? trigger)
-    {
-        if ((trigger ?? SelectedTrigger) is not { } t) return;
-        _shell.OpenOrActivate<ObjectEditorViewModel>(e => e.Connection == _connection && e.IsFor(Schema, "TRIGGER", t.Name),
-            () => new ObjectEditorViewModel(_connection, _shell, Schema, "TRIGGER", t.Name, null, savedEdited: false));
-    }
-
-    [RelayCommand]
-    private async Task DropTrigger()
-    {
-        if (SelectedTrigger is not { } t) return;
-        var sql = $"DROP TRIGGER {SqlQuote.Qualified(Schema, t.Name)}";
-        if (!await _shell.Dialogs.ConfirmAsync("Drop trigger", $"Drop the trigger {t.Name}? This can't be undone.", "Drop", sql)) return;
-        var entry = _shell.Output.Add(_connection.Name, sql, "Running…", OutputStatus.Running);
-        try
+        GroupOf(row.Timing, row.Event).Triggers.Add(row);
+        row.SectionChanged += r =>
         {
-            await _connection.Meta.ExecuteAsync(sql);
-            entry.Status = OutputStatus.Ok;
-            entry.Message = "Dropped";
-            _shell.History.Add(_connection.Name, sql);
-            SqlEditorViewModel.Navigator?.RefreshSchema(_connection, Schema);
-            await RefreshTriggers();
-        }
-        catch (Exception e)
+            foreach (var g in TriggerGroups) g.Triggers.Remove(r);
+            GroupOf(r.Timing, r.Event).Triggers.Add(r);
+            SelectedTrigger = r;
+        };
+    }
+
+    private TriggerGroup GroupOf(string timing, string ev) => TriggerGroups.First(g => g.Timing == timing && g.Event == ev);
+
+    /// <summary>The "+" on a section: a new trigger from the template, for that timing and event (put in place by Apply).</summary>
+    [RelayCommand]
+    private void AddTrigger(TriggerGroup group)
+    {
+        var table = TableName.Trim().Length > 0 ? TableName.Trim() : "table_name";
+        var baseName = $"{table}_{group.Timing}_{group.Event}";
+        var name = baseName;
+        for (var n = 2; AllTriggers.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = $"{baseName}_{n}";
+        var row = new TriggerRow(null, ObjectScript.TriggerTemplate(name, table, group.Timing, group.Event), group.Timing, group.Event);
+        Place(row);
+        SelectedTrigger = row;
+    }
+
+    /// <summary>The "−" on a trigger: gone from the list; Apply drops it from the server.</summary>
+    [RelayCommand]
+    private void RemoveTrigger(TriggerRow row)
+    {
+        var list = AllTriggers.ToList();
+        var at = list.IndexOf(row);
+        foreach (var g in TriggerGroups) g.Triggers.Remove(row);
+        if (row.OriginalName is { } original) _droppedTriggers.Add(original);
+        if (SelectedTrigger == row)
         {
-            entry.Status = OutputStatus.Error;
-            entry.Message = e.Message;
-            Error = e.Message;
+            list.Remove(row);
+            SelectedTrigger = list.Count == 0 ? null : list[Math.Min(at, list.Count - 1)];
         }
+    }
+
+    public void SelectTrigger(TriggerRow row) => SelectedTrigger = row;
+
+    [RelayCommand]
+    private void BeautifyTrigger()
+    {
+        if (SelectedTrigger?.Document is not { } doc) return;
+        var text = doc.Text;
+        var begin = SqlLexer.Tokenize(text).FirstOrDefault(t => t.Kind == SqlTokenKind.Word && t.Text(text).Equals("BEGIN", StringComparison.OrdinalIgnoreCase));
+        if (begin.Length > 0) doc.Text = text[..begin.Start].TrimEnd() + "\n" + RoutineFormatter.Format(text[begin.Start..]);
+    }
+
+    /// <summary>A trigger change Apply makes: what it says while running, and the statements.</summary>
+    private sealed record TriggerOp(string Label, string Done, TriggerRow? Row, string? Dropped, List<string> Statements);
+
+    /// <summary>The trigger changes: drops first (a new trigger may take a removed one's name), then new and edited ones.</summary>
+    private List<TriggerOp> TriggerOps()
+    {
+        var ops = _droppedTriggers.Select(name => new TriggerOp($"Dropping trigger {name}…", "Dropped", null, name,
+            [$"DROP TRIGGER IF EXISTS {SqlQuote.Identifier(name)}"])).ToList();
+        foreach (var row in AllTriggers.Where(r => r.IsChanged))
+            ops.Add(new TriggerOp(row.OriginalName is null ? $"Creating trigger {row.Name}…" : $"Updating trigger {row.Name}…",
+                row.OriginalName is null ? "Created" : "Updated", row, null,
+                ObjectScript.ForApply(row.Document.Text, "TRIGGER", row.OriginalName, _connection.IsMariaDb)));
+        return ops;
     }
 
     /// <summary>The definition as edited: PK/UQ ticks in the column grid become indexes.</summary>
@@ -411,6 +531,15 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     }
 
     public string GenerateSql() => _original is null ? DdlGenerator.CreateTable(Build()) : DdlGenerator.AlterTable(_original, Build());
+
+    /// <summary>Everything Apply runs, as one script to review: the table's statement, then the trigger changes.</summary>
+    private string Script(string tableSql, List<TriggerOp> ops)
+    {
+        var parts = new List<string>();
+        if (tableSql.Length > 0) parts.Add(tableSql + ";");
+        if (ops.Count > 0) parts.Add(ObjectScript.AsScript(ops.SelectMany(o => o.Statements), Schema));
+        return string.Join("\n\n", parts);
+    }
 
     [RelayCommand]
     private void AddColumn()
@@ -474,44 +603,110 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     }
 
     [RelayCommand]
-    private void ShowPreview() => Preview = GenerateSql();
-
-    [RelayCommand]
-    private void Revert()
+    private void ShowPreview()
     {
-        if (_original is not null) Show(_original);
+        try { Preview = Script(GenerateSql(), TriggerOps()); }
+        catch (Exception e) { Error = e.Message; }
     }
 
+    [RelayCommand]
+    private async Task Revert()
+    {
+        if (_original is null) return;
+        Show(_original);
+        Error = "";
+        Status = "";
+        try
+        {
+            _connection.Schemas.Invalidate(Schema);
+            await LoadTriggersAsync(await _connection.Schemas.GetSchemaAsync(Schema));
+        }
+        catch (Exception e) { Error = e.Message; }
+    }
+
+    /// <summary>
+    /// Runs the table's CREATE / ALTER, then the trigger changes one by one (each in its own session under the trigger's
+    /// own sql_mode), saying what it's doing. A failure stops there: what ran stays applied, the rest stays to fix.
+    /// </summary>
     [RelayCommand]
     private async Task Apply()
     {
         Error = "";
-        string sql;
-        try { sql = GenerateSql(); }
+        Status = "";
+        string tableSql;
+        List<TriggerOp> ops;
+        try
+        {
+            tableSql = GenerateSql();
+            ops = TriggerOps();
+        }
         catch (Exception e) { Error = e.Message; return; }
-        if (sql.Length == 0)
+        if (tableSql.Length == 0 && ops.Count == 0)
         {
             await _shell.Dialogs.ShowInfoAsync("Apply", "No changes to apply.");
             return;
         }
-        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the SQL that will be run:", "Apply", sql + ";"))
+        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the SQL that will be run:", "Apply", Script(tableSql, ops)))
             return;
-        var entry = _shell.Output.Add(_connection.Name, sql, "Running…", OutputStatus.Running);
+        IsBusy = true;
+        var done = 0;
+        OutputEntry? entry = null;
         try
         {
-            foreach (var st in SqlScript.Split(sql)) await _connection.Meta.ExecuteAsync(st.Text);
-            entry.Status = OutputStatus.Ok;
-            entry.Message = "Applied";
-            _shell.History.Add(_connection.Name, sql);
-            SqlEditorViewModel.Navigator?.RefreshSchema(_connection, Schema);
-            Title = $"{TableName} - Table";
-            await LoadAsync(TableName.Trim());
+            if (tableSql.Length > 0)
+            {
+                Status = _original is null ? $"Creating table {TableName.Trim()}…" : $"Altering table {TableName.Trim()}…";
+                entry = _shell.Output.Add(_connection.Name, tableSql, "Running…", OutputStatus.Running);
+                foreach (var st in SqlScript.Split(tableSql)) await _connection.Meta.ExecuteAsync(st.Text);
+                entry.Status = OutputStatus.Ok;
+                entry.Message = "Applied";
+                _shell.History.Add(_connection.Name, tableSql);
+                done++;
+                Title = $"{TableName.Trim()} - Table";
+                await LoadTableAsync(TableName.Trim());
+            }
+            foreach (var op in ops)
+            {
+                Status = op.Label;
+                entry = _shell.Output.Add(_connection.Name, string.Join(";\n", op.Statements), "Running…", OutputStatus.Running);
+                await using (var session = _connection.NewDetachedSession())
+                {
+                    await session.OpenAsync();
+                    await session.UseSchemaAsync(Schema);
+                    await ObjectEditorViewModel.KeepSqlModeAsync(session, "TRIGGER", Schema, op.Row?.OriginalName);
+                    foreach (var st in op.Statements) await session.ExecuteAsync(st);
+                }
+                entry.Status = OutputStatus.Ok;
+                entry.Message = op.Done;
+                foreach (var st in op.Statements) _shell.History.Add(_connection.Name, st);
+                done++;
+                if (op.Dropped is { } dropped) _droppedTriggers.Remove(dropped);
+                if (op.Row is { } row)
+                {
+                    var name = ObjectScript.ParseName(row.Document.Text, "TRIGGER") ?? row.Name;
+                    var ddl = ObjectScript.ForDisplay(await _connection.Schemas.GetCreateStatementAsync(Schema, name, "TRIGGER"), "TRIGGER", Schema);
+                    row.Applied(name, ddl);
+                }
+            }
+            Status = done == 1 ? "Applied 1 change." : $"Applied {done} changes.";
         }
         catch (Exception e)
         {
-            entry.Status = OutputStatus.Error;
-            entry.Message = e.Message;
-            Error = e.Message;
+            if (entry is { Status: OutputStatus.Running })
+            {
+                entry.Status = OutputStatus.Error;
+                entry.Message = e.Message;
+            }
+            // which step failed, and whether earlier ones went in (they stay applied; the rest is still pending)
+            var step = Status.TrimEnd('…');
+            Error = (step.Length > 0 ? $"{step} failed: " : "") + e.Message +
+                    (done == 0 ? "" : done == 1 ? " (1 earlier change was applied.)" : $" ({done} earlier changes were applied.)");
+            Status = "";
+        }
+        finally
+        {
+            IsBusy = false;
+            if (done > 0) SqlEditorViewModel.Navigator?.RefreshSchema(_connection, Schema);
         }
     }
 }

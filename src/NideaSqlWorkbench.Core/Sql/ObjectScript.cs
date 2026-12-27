@@ -111,7 +111,33 @@ public static class ObjectScript
         "VIEW" => $"CREATE VIEW {SqlQuote.Identifier(name)} AS\n    SELECT 1",
         "PROCEDURE" => $"CREATE PROCEDURE {SqlQuote.Identifier(name)}()\nBEGIN\n\nEND",
         "FUNCTION" => $"CREATE FUNCTION {SqlQuote.Identifier(name)}() RETURNS INT\nDETERMINISTIC\nBEGIN\n    RETURN 1;\nEND",
-        "TRIGGER" => $"CREATE TRIGGER {SqlQuote.Identifier(name)} BEFORE INSERT ON {SqlQuote.Identifier(table ?? "table_name")} FOR EACH ROW\nBEGIN\n\nEND",
+        "TRIGGER" => TriggerTemplate(name, table ?? "table_name", "BEFORE", "INSERT"),
         _ => $"CREATE EVENT {SqlQuote.Identifier(name)} ON SCHEDULE EVERY 1 DAY\nDO\nBEGIN\n\nEND",
     };
+
+    public static readonly string[] TriggerTimings = ["BEFORE", "AFTER"];
+    public static readonly string[] TriggerEvents = ["INSERT", "UPDATE", "DELETE"];
+
+    /// <summary>A new trigger's starting DDL, for one timing and event (BEFORE / AFTER, INSERT / UPDATE / DELETE).</summary>
+    public static string TriggerTemplate(string name, string table, string timing, string ev) =>
+        $"CREATE TRIGGER {SqlQuote.Identifier(name)} {timing} {ev} ON {SqlQuote.Identifier(table)} FOR EACH ROW\nBEGIN\n\nEND";
+
+    /// <summary>
+    /// A trigger's timing and event as its DDL has them now (the two words after its name: BEFORE UPDATE...), upper
+    /// case, or null while they aren't there (being typed).
+    /// </summary>
+    public static (string Timing, string Event)? ParseTriggerTiming(string ddl)
+    {
+        var tokens = SqlLexer.Tokenize(ddl).Where(t => !t.IsTrivia).ToList();
+        var at = tokens.FindIndex(t => t.Kind == SqlTokenKind.Word && t.Text(ddl).Equals("TRIGGER", StringComparison.OrdinalIgnoreCase));
+        if (at < 0) return null;
+        var i = at + 1;
+        while (i < tokens.Count && tokens[i].Kind == SqlTokenKind.Word && tokens[i].Text(ddl).ToUpperInvariant() is "IF" or "NOT" or "EXISTS") i++;
+        i++;   // the name
+        if (i + 1 < tokens.Count && tokens[i].Kind == SqlTokenKind.Dot) i += 2;   // schema.name
+        if (i + 1 >= tokens.Count) return null;
+        var timing = tokens[i].Text(ddl).ToUpperInvariant();
+        var ev = tokens[i + 1].Text(ddl).ToUpperInvariant();
+        return TriggerTimings.Contains(timing) && TriggerEvents.Contains(ev) ? (timing, ev) : null;
+    }
 }

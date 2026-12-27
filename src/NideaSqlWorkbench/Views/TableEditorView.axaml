@@ -2,41 +2,150 @@
     x:Class="NideaSqlWorkbench.Views.TableEditorView"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:core="using:NideaSqlWorkbench.Core.Schema"
+    xmlns:ae="using:AvaloniaEdit"
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     x:DataType="vm:TableEditorViewModel"
     Background="{DynamicResource AppPanelBackgroundBrush}">
+    <UserControl.Styles>
+        <!--
+            The tick-box columns' headers (PK, NN...) centred over their tick boxes. A column has no style classes or
+            header theme of its own (the header isn't the column's child either), so they're picked by their text.
+        -->
+        <Style Selector="DataGrid.columnsGrid DataGridColumnHeader[Content=PK], DataGrid.columnsGrid DataGridColumnHeader[Content=NN], DataGrid.columnsGrid DataGridColumnHeader[Content=UQ], DataGrid.columnsGrid DataGridColumnHeader[Content=UN], DataGrid.columnsGrid DataGridColumnHeader[Content=AI]">
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <!--  Trigger sections and triggers: a row each; its +/− shows on hover (and stays on the selected trigger)  -->
+        <Style Selector="Border.triggerItem">
+            <Setter Property="Padding" Value="10,1,4,1" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.triggerItem:pointerover">
+            <Setter Property="Background" Value="{DynamicResource AppHoverBrush}" />
+        </Style>
+        <Style Selector="Border.triggerItem.selected">
+            <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+        </Style>
+        <Style Selector="Border.triggerItem Button.hoverOnly">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="MinWidth" Value="22" />
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="Padding" Value="3" />
+        </Style>
+        <Style Selector="Border.triggerItem:pointerover Button.hoverOnly, Border.triggerItem.selected Button.hoverOnly">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.triggerItem Button.hoverOnly PathIcon">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+        </Style>
+    </UserControl.Styles>
     <UserControl.Resources>
         <!--  These grids don't sort: no room kept for the sort arrow, so PK / NN fit their narrow columns.  -->
         <x:Double x:Key="DataGridSortIconMinWidth">0</x:Double>
     </UserControl.Resources>
     <DockPanel>
         <!--  Name and options  -->
-        <Border Padding="14,10" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1" DockPanel.Dock="Top">
-            <Grid ColumnDefinitions="Auto,240,24,Auto,200,24,Auto,*" RowDefinitions="Auto,Auto" Classes="form">
-                <PathIcon Grid.RowSpan="2" Width="32" Height="32" Margin="0,0,14,0" Data="{StaticResource Icon.Table}" Foreground="{DynamicResource IconTableBrush}" />
-                <StackPanel Grid.Column="1" Grid.RowSpan="2" Spacing="4">
-                    <TextBlock Classes="muted" FontSize="11" Text="Table Name" />
+        <Border
+            Padding="14,10"
+            BorderBrush="{DynamicResource AppBorderBrush}"
+            BorderThickness="0,0,0,1"
+            DockPanel.Dock="Top">
+            <Grid
+                Classes="form"
+                ColumnDefinitions="Auto,240,24,Auto,200,24,Auto,*"
+                RowDefinitions="Auto,Auto">
+                <PathIcon
+                    Grid.RowSpan="2"
+                    Width="32"
+                    Height="32"
+                    Margin="0,0,14,0"
+                    Data="{StaticResource Icon.Table}"
+                    Foreground="{DynamicResource IconTableBrush}" />
+                <StackPanel
+                    Grid.RowSpan="2"
+                    Grid.Column="1"
+                    Spacing="4">
+                    <TextBlock
+                        Classes="muted"
+                        FontSize="11"
+                        Text="Table Name" />
                     <TextBox Classes="compact" Text="{Binding TableName}" />
-                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Schema, StringFormat='Schema: {0}'}" />
+                    <TextBlock
+                        Classes="muted"
+                        FontSize="11"
+                        Text="{Binding Schema, StringFormat='Schema: {0}'}" />
                 </StackPanel>
                 <TextBlock Grid.Column="3" Text="Engine" />
-                <ComboBox Grid.Column="4" HorizontalAlignment="Stretch" Classes="compact" ItemsSource="{Binding Engines}" SelectedItem="{Binding Engine}" />
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="Collation" />
-                <ComboBox Grid.Row="1" Grid.Column="4" HorizontalAlignment="Stretch" Classes="compact" ItemsSource="{Binding Collations}" SelectedItem="{Binding Collation}" />
+                <ComboBox
+                    Grid.Column="4"
+                    HorizontalAlignment="Stretch"
+                    Classes="compact"
+                    ItemsSource="{Binding Engines}"
+                    SelectedItem="{Binding Engine}" />
+                <TextBlock
+                    Grid.Row="1"
+                    Grid.Column="3"
+                    Text="Collation" />
+                <ComboBox
+                    Grid.Row="1"
+                    Grid.Column="4"
+                    HorizontalAlignment="Stretch"
+                    Classes="compact"
+                    ItemsSource="{Binding Collations}"
+                    SelectedItem="{Binding Collation}" />
                 <TextBlock Grid.Column="6" Text="Comments" />
-                <TextBox Grid.Column="7" Grid.RowSpan="2" Margin="0" AcceptsReturn="True" Text="{Binding Comment}" TextWrapping="Wrap" />
+                <TextBox
+                    Grid.RowSpan="2"
+                    Grid.Column="7"
+                    Margin="0"
+                    AcceptsReturn="True"
+                    Text="{Binding Comment}"
+                    TextWrapping="Wrap" />
             </Grid>
         </Border>
 
         <!--  Apply / Revert  -->
-        <Border Padding="10,6" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" DockPanel.Dock="Bottom">
+        <Border
+            Padding="10,6"
+            BorderBrush="{DynamicResource AppBorderBrush}"
+            BorderThickness="0,1,0,0"
+            DockPanel.Dock="Bottom">
             <Grid ColumnDefinitions="*,Auto">
-                <SelectableTextBlock VerticalAlignment="Center" Classes="error" Text="{Binding Error}" TextWrapping="Wrap" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <Button Classes="dialog" Command="{Binding ShowPreviewCommand}" Content="Preview SQL" />
-                    <Button Classes="dialog" Command="{Binding RevertCommand}" Content="Revert" IsVisible="{Binding !IsNew}" />
-                    <Button Classes="dialog accent" Command="{Binding ApplyCommand}" Content="Apply" />
+                <StackPanel VerticalAlignment="Center">
+                    <SelectableTextBlock
+                        Classes="error"
+                        IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        Text="{Binding Error}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Classes="muted"
+                        IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNullOrEmpty}}"
+                        Text="{Binding Status}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <ProgressBar
+                        Width="60"
+                        IsIndeterminate="True"
+                        IsVisible="{Binding IsBusy}" />
+                    <Button
+                        Classes="dialog"
+                        Command="{Binding ShowPreviewCommand}"
+                        Content="Preview SQL" />
+                    <Button
+                        Classes="dialog"
+                        Command="{Binding RevertCommand}"
+                        Content="Revert"
+                        IsEnabled="{Binding IsIdle}"
+                        IsVisible="{Binding !IsNew}" />
+                    <Button
+                        Classes="dialog accent"
+                        Command="{Binding ApplyCommand}"
+                        Content="Apply"
+                        IsEnabled="{Binding IsIdle}" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -46,36 +155,69 @@
                 <DockPanel>
                     <Border Classes="toolbar" DockPanel.Dock="Top">
                         <StackPanel Orientation="Horizontal" Spacing="1">
-                            <Button Classes="tool" Command="{Binding AddColumnCommand}" ToolTip.Tip="Add a column">
+                            <Button
+                                Classes="tool"
+                                Command="{Binding AddColumnCommand}"
+                                ToolTip.Tip="Add a column">
                                 <PathIcon Data="{StaticResource Icon.Plus}" />
                             </Button>
-                            <Button Classes="tool" Command="{Binding RemoveColumnCommand}" ToolTip.Tip="Remove the selected column">
+                            <Button
+                                Classes="tool"
+                                Command="{Binding RemoveColumnCommand}"
+                                ToolTip.Tip="Remove the selected column">
                                 <PathIcon Data="{StaticResource Icon.Minus}" />
                             </Button>
-                            <Button Classes="tool" Command="{Binding MoveColumnUpCommand}" Content="▲" ToolTip.Tip="Move up" />
-                            <Button Classes="tool" Command="{Binding MoveColumnDownCommand}" Content="▼" ToolTip.Tip="Move down" />
-                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="11.5"
-                                       Text="PK primary key · NN not null · UQ unique · UN unsigned · AI auto increment · Default is SQL ('text', 0, NULL, current_timestamp())" />
+                            <Button
+                                HorizontalContentAlignment="Center"
+                                Classes="tool"
+                                Command="{Binding MoveColumnUpCommand}"
+                                Content="▲"
+                                ToolTip.Tip="Move up" />
+                            <Button
+                                HorizontalContentAlignment="Center"
+                                Classes="tool"
+                                Command="{Binding MoveColumnDownCommand}"
+                                Content="▼"
+                                ToolTip.Tip="Move down" />
+                            <TextBlock
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Classes="muted"
+                                FontSize="11.5"
+                                Text="PK primary key · NN not null · UQ unique · UN unsigned · AI auto increment · Default is SQL ('text', 0, NULL, current_timestamp())" />
                         </StackPanel>
                     </Border>
                     <Grid RowDefinitions="*,Auto,140">
                         <DataGrid
+                            Classes="columnsGrid"
                             AutoGenerateColumns="False"
                             CanUserReorderColumns="False"
                             CanUserSortColumns="False"
                             ItemsSource="{Binding Columns}"
                             SelectedItem="{Binding SelectedColumn}">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Width="180" x:DataType="vm:ColumnRow" Binding="{Binding Name}" Header="Column Name" />
-                                <DataGridTemplateColumn Width="170" Header="Datatype">
+                                <DataGridTextColumn
+                                    Width="180"
+                                    x:DataType="vm:ColumnRow"
+                                    Binding="{Binding Name}"
+                                    Header="Column Name" />
+                                <DataGridTemplateColumn
+                                    Width="170"
+                                    Header="Datatype">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate x:DataType="vm:ColumnRow">
-                                            <TextBlock Margin="6,0" VerticalAlignment="Center" Text="{Binding Type}" />
+                                            <TextBlock
+                                                Margin="6,0"
+                                                VerticalAlignment="Center"
+                                                Text="{Binding Type}" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                     <DataGridTemplateColumn.CellEditingTemplate>
                                         <DataTemplate x:DataType="vm:ColumnRow">
-                                            <AutoCompleteBox FilterMode="StartsWith" ItemsSource="{x:Static vm:TableEditorViewModel.CommonTypes}" Text="{Binding Type}" />
+                                            <AutoCompleteBox
+                                                FilterMode="StartsWith"
+                                                ItemsSource="{x:Static vm:TableEditorViewModel.CommonTypes}"
+                                                Text="{Binding Type}" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellEditingTemplate>
                                 </DataGridTemplateColumn>
@@ -114,29 +256,83 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Width="160" x:DataType="vm:ColumnRow" Binding="{Binding Default}" Header="Default / Expression" />
-                                <DataGridTextColumn Width="*" x:DataType="vm:ColumnRow" Binding="{Binding Comment}" Header="Comment" />
+                                <DataGridTextColumn
+                                    Width="160"
+                                    x:DataType="vm:ColumnRow"
+                                    Binding="{Binding Default}"
+                                    Header="Default / Expression" />
+                                <DataGridTextColumn
+                                    Width="*"
+                                    x:DataType="vm:ColumnRow"
+                                    Binding="{Binding Comment}"
+                                    Header="Comment" />
                             </DataGrid.Columns>
                         </DataGrid>
-                        <GridSplitter Grid.Row="1" Height="3" ResizeDirection="Rows" />
+                        <GridSplitter
+                            Grid.Row="1"
+                            Height="3"
+                            ResizeDirection="Rows" />
                         <!--  Details of the selected column  -->
-                        <Grid Grid.Row="2" Margin="14,8" ColumnDefinitions="Auto,240,24,Auto,*" RowDefinitions="Auto,Auto,Auto" Classes="form"
-                              DataContext="{Binding SelectedColumn}" x:DataType="vm:ColumnRow" IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <Grid
+                            Grid.Row="2"
+                            Margin="14,8"
+                            x:DataType="vm:ColumnRow"
+                            Classes="form"
+                            ColumnDefinitions="Auto,240,24,Auto,*"
+                            DataContext="{Binding SelectedColumn}"
+                            IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            RowDefinitions="Auto,Auto,Auto">
                             <TextBlock Text="Column Name" />
-                            <TextBox Grid.Column="1" Classes="compact" Text="{Binding Name}" />
+                            <TextBox
+                                Grid.Column="1"
+                                Classes="compact"
+                                Text="{Binding Name}" />
                             <TextBlock Grid.Row="1" Text="Data Type" />
-                            <AutoCompleteBox Grid.Row="1" Grid.Column="1" FilterMode="StartsWith" ItemsSource="{x:Static vm:TableEditorViewModel.CommonTypes}" Text="{Binding Type}" />
+                            <AutoCompleteBox
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                FilterMode="StartsWith"
+                                ItemsSource="{x:Static vm:TableEditorViewModel.CommonTypes}"
+                                Text="{Binding Type}" />
                             <TextBlock Grid.Row="2" Text="Default" />
-                            <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding Default}" />
+                            <TextBox
+                                Grid.Row="2"
+                                Grid.Column="1"
+                                Classes="compact"
+                                Text="{Binding Default}" />
                             <TextBlock Grid.Column="3" Text="On Update" />
-                            <TextBox Grid.Column="4" Classes="compact" Text="{Binding OnUpdate}" PlaceholderText="e.g. current_timestamp()" />
-                            <TextBlock Grid.Row="1" Grid.Column="3" Text="Generated" />
-                            <Grid Grid.Row="1" Grid.Column="4" ColumnDefinitions="*,Auto">
-                                <TextBox Classes="compact" Text="{Binding Generated}" PlaceholderText="expression for a generated column" />
-                                <CheckBox Grid.Column="1" Margin="8,0,0,0" Content="Stored" IsChecked="{Binding Stored}" />
+                            <TextBox
+                                Grid.Column="4"
+                                Classes="compact"
+                                PlaceholderText="e.g. current_timestamp()"
+                                Text="{Binding OnUpdate}" />
+                            <TextBlock
+                                Grid.Row="1"
+                                Grid.Column="3"
+                                Text="Generated" />
+                            <Grid
+                                Grid.Row="1"
+                                Grid.Column="4"
+                                ColumnDefinitions="*,Auto">
+                                <TextBox
+                                    Classes="compact"
+                                    PlaceholderText="expression for a generated column"
+                                    Text="{Binding Generated}" />
+                                <CheckBox
+                                    Grid.Column="1"
+                                    Margin="8,0,0,0"
+                                    Content="Stored"
+                                    IsChecked="{Binding Stored}" />
                             </Grid>
-                            <TextBlock Grid.Row="2" Grid.Column="3" Text="Comment" />
-                            <TextBox Grid.Row="2" Grid.Column="4" Classes="compact" Text="{Binding Comment}" />
+                            <TextBlock
+                                Grid.Row="2"
+                                Grid.Column="3"
+                                Text="Comment" />
+                            <TextBox
+                                Grid.Row="2"
+                                Grid.Column="4"
+                                Classes="compact"
+                                Text="{Binding Comment}" />
                         </Grid>
                     </Grid>
                 </DockPanel>
@@ -145,27 +341,59 @@
                 <DockPanel>
                     <Border Classes="toolbar" DockPanel.Dock="Top">
                         <StackPanel Orientation="Horizontal" Spacing="1">
-                            <Button Classes="tool" Command="{Binding AddIndexCommand}" ToolTip.Tip="Add an index">
+                            <Button
+                                Classes="tool"
+                                Command="{Binding AddIndexCommand}"
+                                ToolTip.Tip="Add an index">
                                 <PathIcon Data="{StaticResource Icon.Plus}" />
                             </Button>
-                            <Button Classes="tool" Command="{Binding RemoveIndexCommand}" ToolTip.Tip="Remove the selected index">
+                            <Button
+                                Classes="tool"
+                                Command="{Binding RemoveIndexCommand}"
+                                ToolTip.Tip="Remove the selected index">
                                 <PathIcon Data="{StaticResource Icon.Minus}" />
                             </Button>
-                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="11.5" Text="Columns: comma separated, optionally with a prefix length, e.g. name(10), id. The primary key follows the PK ticks on the Columns tab." />
+                            <TextBlock
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Classes="muted"
+                                FontSize="11.5"
+                                Text="Columns: comma separated, optionally with a prefix length, e.g. name(10), id. The primary key follows the PK ticks on the Columns tab." />
                         </StackPanel>
                     </Border>
-                    <DataGrid AutoGenerateColumns="False" CanUserSortColumns="False" ItemsSource="{Binding Indexes}" SelectedItem="{Binding SelectedIndex}">
+                    <DataGrid
+                        AutoGenerateColumns="False"
+                        CanUserSortColumns="False"
+                        ItemsSource="{Binding Indexes}"
+                        SelectedItem="{Binding SelectedIndex}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Width="200" x:DataType="vm:IndexRow" Binding="{Binding Name}" Header="Index Name" />
+                            <DataGridTextColumn
+                                Width="200"
+                                x:DataType="vm:IndexRow"
+                                Binding="{Binding Name}"
+                                Header="Index Name" />
                             <DataGridTemplateColumn Width="120" Header="Type">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="vm:IndexRow">
-                                        <ComboBox HorizontalAlignment="Stretch" BorderThickness="0" Background="Transparent" ItemsSource="{x:Static vm:TableEditorViewModel.IndexKinds}" SelectedItem="{Binding Kind}" />
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            ItemsSource="{x:Static vm:TableEditorViewModel.IndexKinds}"
+                                            SelectedItem="{Binding Kind}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Width="*" x:DataType="vm:IndexRow" Binding="{Binding Columns}" Header="Columns" />
-                            <DataGridTextColumn Width="200" x:DataType="vm:IndexRow" Binding="{Binding Comment}" Header="Comment" />
+                            <DataGridTextColumn
+                                Width="*"
+                                x:DataType="vm:IndexRow"
+                                Binding="{Binding Columns}"
+                                Header="Columns" />
+                            <DataGridTextColumn
+                                Width="200"
+                                x:DataType="vm:IndexRow"
+                                Binding="{Binding Comment}"
+                                Header="Comment" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
@@ -174,32 +402,73 @@
                 <DockPanel>
                     <Border Classes="toolbar" DockPanel.Dock="Top">
                         <StackPanel Orientation="Horizontal" Spacing="1">
-                            <Button Classes="tool" Command="{Binding AddForeignKeyCommand}" ToolTip.Tip="Add a foreign key">
+                            <Button
+                                Classes="tool"
+                                Command="{Binding AddForeignKeyCommand}"
+                                ToolTip.Tip="Add a foreign key">
                                 <PathIcon Data="{StaticResource Icon.Plus}" />
                             </Button>
-                            <Button Classes="tool" Command="{Binding RemoveForeignKeyCommand}" ToolTip.Tip="Remove the selected foreign key">
+                            <Button
+                                Classes="tool"
+                                Command="{Binding RemoveForeignKeyCommand}"
+                                ToolTip.Tip="Remove the selected foreign key">
                                 <PathIcon Data="{StaticResource Icon.Minus}" />
                             </Button>
-                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="11.5" Text="Referenced table: name, or schema.name for another schema. Columns: comma separated, in matching order." />
+                            <TextBlock
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Classes="muted"
+                                FontSize="11.5"
+                                Text="Referenced table: name, or schema.name for another schema. Columns: comma separated, in matching order." />
                         </StackPanel>
                     </Border>
-                    <DataGrid AutoGenerateColumns="False" CanUserSortColumns="False" ItemsSource="{Binding ForeignKeys}" SelectedItem="{Binding SelectedForeignKey}">
+                    <DataGrid
+                        AutoGenerateColumns="False"
+                        CanUserSortColumns="False"
+                        ItemsSource="{Binding ForeignKeys}"
+                        SelectedItem="{Binding SelectedForeignKey}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Width="180" x:DataType="vm:ForeignKeyRow" Binding="{Binding Name}" Header="Name" />
-                            <DataGridTextColumn Width="150" x:DataType="vm:ForeignKeyRow" Binding="{Binding Columns}" Header="Columns" />
-                            <DataGridTextColumn Width="160" x:DataType="vm:ForeignKeyRow" Binding="{Binding RefTable}" Header="Referenced Table" />
-                            <DataGridTextColumn Width="150" x:DataType="vm:ForeignKeyRow" Binding="{Binding RefColumns}" Header="Referenced Columns" />
+                            <DataGridTextColumn
+                                Width="180"
+                                x:DataType="vm:ForeignKeyRow"
+                                Binding="{Binding Name}"
+                                Header="Name" />
+                            <DataGridTextColumn
+                                Width="150"
+                                x:DataType="vm:ForeignKeyRow"
+                                Binding="{Binding Columns}"
+                                Header="Columns" />
+                            <DataGridTextColumn
+                                Width="160"
+                                x:DataType="vm:ForeignKeyRow"
+                                Binding="{Binding RefTable}"
+                                Header="Referenced Table" />
+                            <DataGridTextColumn
+                                Width="150"
+                                x:DataType="vm:ForeignKeyRow"
+                                Binding="{Binding RefColumns}"
+                                Header="Referenced Columns" />
                             <DataGridTemplateColumn Width="130" Header="On Update">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="vm:ForeignKeyRow">
-                                        <ComboBox HorizontalAlignment="Stretch" BorderThickness="0" Background="Transparent" ItemsSource="{x:Static vm:TableEditorViewModel.FkActions}" SelectedItem="{Binding OnUpdate}" />
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            ItemsSource="{x:Static vm:TableEditorViewModel.FkActions}"
+                                            SelectedItem="{Binding OnUpdate}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTemplateColumn Width="130" Header="On Delete">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="vm:ForeignKeyRow">
-                                        <ComboBox HorizontalAlignment="Stretch" BorderThickness="0" Background="Transparent" ItemsSource="{x:Static vm:TableEditorViewModel.FkActions}" SelectedItem="{Binding OnDelete}" />
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            ItemsSource="{x:Static vm:TableEditorViewModel.FkActions}"
+                                            SelectedItem="{Binding OnDelete}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -208,48 +477,157 @@
                 </DockPanel>
             </TabItem>
             <TabItem Header="Triggers">
-                <DockPanel>
-                    <Border Classes="toolbar" DockPanel.Dock="Top">
-                        <StackPanel Orientation="Horizontal" Spacing="1">
-                            <Button Classes="tool" Command="{Binding AddTriggerCommand}" IsEnabled="{Binding !IsNew}" ToolTip.Tip="Add a trigger (opens it in its own tab)">
-                                <PathIcon Data="{StaticResource Icon.Plus}" />
-                            </Button>
-                            <Button Classes="tool" Command="{Binding DropTriggerCommand}" IsEnabled="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="Drop the selected trigger">
-                                <PathIcon Data="{StaticResource Icon.Minus}" />
-                            </Button>
-                            <Button Classes="tool" Command="{Binding EditTriggerCommand}" IsEnabled="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="Edit the selected trigger in its own tab (or double-click it)">
-                                <PathIcon Data="{StaticResource Icon.Edit}" />
-                            </Button>
-                            <Button Classes="tool" Command="{Binding RefreshTriggersCommand}" IsEnabled="{Binding !IsNew}" ToolTip.Tip="Read the triggers again">
-                                <PathIcon Data="{StaticResource Icon.Refresh}" />
-                            </Button>
-                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="11.5"
-                                       Text="{Binding IsNew, Converter={x:Static vm:TableEditorViewModel.TriggerNote}}" />
-                        </StackPanel>
+                <Grid ColumnDefinitions="240,4,*">
+                    <!--  The six sections (as Workbench's): hover one for its "+", a trigger for its "−"  -->
+                    <Border BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,1,0">
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl Margin="0,4" ItemsSource="{Binding TriggerGroups}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:TriggerGroup">
+                                        <StackPanel>
+                                            <Border Classes="triggerItem">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock VerticalAlignment="Center" Text="{Binding Title}" />
+                                                    <Button
+                                                        Grid.Column="1"
+                                                        Classes="tool hoverOnly"
+                                                        Command="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).AddTriggerCommand, FallbackValue={x:Null}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="{Binding Title, StringFormat='Add a {0} trigger'}">
+                                                        <PathIcon Data="{StaticResource Icon.PlusCircle}" Opacity="0.7" />
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                            <ItemsControl ItemsSource="{Binding Triggers}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:TriggerRow">
+                                                        <Border
+                                                            Classes="triggerItem trigger"
+                                                            Classes.selected="{Binding IsSelected}"
+                                                            Tapped="OnTriggerTapped">
+                                                            <Grid Margin="16,0,0,0" ColumnDefinitions="Auto,*,Auto">
+                                                                <PathIcon
+                                                                    Width="14"
+                                                                    Height="14"
+                                                                    Margin="0,0,6,0"
+                                                                    Data="{StaticResource Icon.Trigger}"
+                                                                    Foreground="{DynamicResource IconRoutineBrush}" />
+                                                                <TextBlock
+                                                                    Grid.Column="1"
+                                                                    VerticalAlignment="Center"
+                                                                    Text="{Binding Name}"
+                                                                    TextTrimming="CharacterEllipsis"
+                                                                    ToolTip.Tip="{Binding Name}" />
+                                                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                                    <TextBlock
+                                                                        Margin="4,0"
+                                                                        VerticalAlignment="Center"
+                                                                        Classes="muted"
+                                                                        IsVisible="{Binding IsChanged}"
+                                                                        Text="•"
+                                                                        ToolTip.Tip="Not applied yet" />
+                                                                    <Button
+                                                                        Classes="tool hoverOnly"
+                                                                        Command="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).RemoveTriggerCommand, FallbackValue={x:Null}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        ToolTip.Tip="Remove this trigger (dropped on Apply)">
+                                                                        <PathIcon Data="{StaticResource Icon.MinusCircle}" Opacity="0.7" />
+                                                                    </Button>
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </Border>
-                    <Grid RowDefinitions="*,4,*">
-                        <DataGrid Name="TriggerGrid" AutoGenerateColumns="False" CanUserSortColumns="False" IsReadOnly="True" ItemsSource="{Binding Triggers}" SelectedItem="{Binding SelectedTrigger}">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Width="240" x:DataType="core:TriggerInfo" Binding="{Binding Name}" Header="Trigger" />
-                                <DataGridTextColumn Width="90" x:DataType="core:TriggerInfo" Binding="{Binding Timing}" Header="Timing" />
-                                <DataGridTextColumn Width="90" x:DataType="core:TriggerInfo" Binding="{Binding Event}" Header="Event" />
-                                <DataGridTextColumn Width="*" x:DataType="core:TriggerInfo" Binding="{Binding Statement, Converter={x:Static vm:TableEditorViewModel.OneLine}}" Header="Statement" />
-                            </DataGrid.Columns>
-                        </DataGrid>
-                        <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" />
-                        <TextBox Grid.Row="2" Margin="0" AcceptsReturn="True" BorderThickness="0,1,0,0" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True"
-                                 Text="{Binding SelectedTrigger.Statement, FallbackValue=''}" VerticalContentAlignment="Top" />
-                    </Grid>
-                </DockPanel>
+                    <GridSplitter
+                        Grid.Column="1"
+                        Background="Transparent"
+                        ResizeDirection="Columns" />
+                    <!--  The selected trigger's DDL  -->
+                    <DockPanel Grid.Column="2">
+                        <Border Classes="toolbar" DockPanel.Dock="Top">
+                            <StackPanel Orientation="Horizontal" Spacing="1">
+                                <Button
+                                    Classes="tool"
+                                    Command="{Binding BeautifyTriggerCommand}"
+                                    IsEnabled="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                    ToolTip.Tip="Beautify / reformat">
+                                    <PathIcon Data="{StaticResource Icon.Beautify}" />
+                                </Button>
+                                <Button
+                                    Classes="tool"
+                                    Click="OnFindInTrigger"
+                                    IsEnabled="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                    ToolTip.Tip="Find and replace (Ctrl+F)">
+                                    <PathIcon Data="{StaticResource Icon.Find}" />
+                                </Button>
+                                <ToggleButton
+                                    Classes="tool"
+                                    IsChecked="{Binding WordWrap}"
+                                    ToolTip.Tip="Wrap long lines">
+                                    <PathIcon Data="{StaticResource Icon.Wrap}" />
+                                </ToggleButton>
+                                <TextBlock
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Classes="muted"
+                                    FontSize="11.5"
+                                    Text="Hover a section and click + to add a trigger, − to remove one. Apply puts the changes in place." />
+                            </StackPanel>
+                        </Border>
+                        <Grid>
+                            <ae:TextEditor
+                                Name="TriggerEditor"
+                                Background="{DynamicResource EditorBackgroundBrush}"
+                                FontFamily="{DynamicResource EditorFontFamily}"
+                                FontSize="{DynamicResource EditorFontSize}"
+                                Foreground="{DynamicResource EditorForegroundBrush}"
+                                HorizontalScrollBarVisibility="Auto"
+                                IsVisible="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                LineNumbersForeground="{DynamicResource EditorLineNumberBrush}"
+                                ShowLineNumbers="True"
+                                VerticalScrollBarVisibility="Auto"
+                                WordWrap="{Binding WordWrap}" />
+                            <TextBlock
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Classes="muted"
+                                IsVisible="{Binding SelectedTrigger, Converter={x:Static ObjectConverters.IsNull}}"
+                                Text="No trigger selected. Hover a section on the left and click + to add one." />
+                        </Grid>
+                    </DockPanel>
+                </Grid>
             </TabItem>
             <TabItem Header="Options">
-                <Grid Margin="14" ColumnDefinitions="Auto,240" RowDefinitions="Auto" Classes="form" VerticalAlignment="Top">
+                <Grid
+                    Margin="14"
+                    VerticalAlignment="Top"
+                    Classes="form"
+                    ColumnDefinitions="Auto,240"
+                    RowDefinitions="Auto">
                     <TextBlock Text="Next AUTO_INCREMENT" />
-                    <TextBox Grid.Column="1" Classes="compact" Text="{Binding AutoIncrement}" PlaceholderText="(leave as is)" />
+                    <TextBox
+                        Grid.Column="1"
+                        Classes="compact"
+                        PlaceholderText="(leave as is)"
+                        Text="{Binding AutoIncrement}" />
                 </Grid>
             </TabItem>
             <TabItem Header="SQL Preview">
-                <TextBox Margin="0" AcceptsReturn="True" BorderThickness="0" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True" Text="{Binding Preview}" VerticalContentAlignment="Top" />
+                <TextBox
+                    Margin="0"
+                    VerticalContentAlignment="Top"
+                    AcceptsReturn="True"
+                    BorderThickness="0"
+                    FontFamily="{DynamicResource EditorFontFamily}"
+                    IsReadOnly="True"
+                    Text="{Binding Preview}" />
             </TabItem>
         </TabControl>
     </DockPanel>

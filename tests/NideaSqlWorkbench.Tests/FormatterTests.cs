@@ -75,6 +75,18 @@ public class ObjectScriptTests
     }
 
     [Fact]
+    public void TriggerTimingReadFromDdl()
+    {
+        Assert.Equal(("AFTER", "UPDATE"), ObjectScript.ParseTriggerTiming(
+            "CREATE DEFINER=`SYSUSER`@`%` TRIGGER `MariaDB_main`.`PRDInven_AFTER_UPDATE` after update ON `PRDInven` FOR EACH ROW\nBEGIN\nEND"));
+        Assert.Equal(("BEFORE", "DELETE"), ObjectScript.ParseTriggerTiming("CREATE TRIGGER IF NOT EXISTS t BEFORE DELETE ON x FOR EACH ROW SET @a = 1"));
+        Assert.Null(ObjectScript.ParseTriggerTiming("CREATE TRIGGER `t` BEF"));
+        var ddl = ObjectScript.TriggerTemplate("orders_AFTER_INSERT", "orders", "AFTER", "INSERT");
+        Assert.Equal(("AFTER", "INSERT"), ObjectScript.ParseTriggerTiming(ddl));
+        Assert.Equal("orders_AFTER_INSERT", ObjectScript.ParseName(ddl, "TRIGGER"));
+    }
+
+    [Fact]
     public void ApplyUsesOrReplaceOnMariaDb()
     {
         var s = ObjectScript.ForApply("CREATE DEFINER=`root`@`%` PROCEDURE `p`()\nBEGIN SELECT 1; END", "PROCEDURE", "p", mariaDb: true);
