@@ -215,7 +215,7 @@
                                         <DataTemplate x:DataType="vm:ColumnRow">
                                             <AutoCompleteBox
                                                 FilterMode="StartsWith"
-                                                ItemsSource="{x:Static vm:TableEditorViewModel.CommonTypes}"
+                                                ItemsSource="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).ColumnTypes, FallbackValue={x:Static vm:TableEditorViewModel.CommonTypes}}"
                                                 Text="{Binding Type}" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellEditingTemplate>
@@ -291,7 +291,7 @@
                                 Grid.Row="1"
                                 Grid.Column="1"
                                 FilterMode="StartsWith"
-                                ItemsSource="{x:Static vm:TableEditorViewModel.CommonTypes}"
+                                ItemsSource="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).ColumnTypes, FallbackValue={x:Static vm:TableEditorViewModel.CommonTypes}}"
                                 Text="{Binding Type}" />
                             <TextBlock Grid.Row="2" Text="Default" />
                             <TextBox
@@ -635,6 +635,13 @@
                                                                     TextTrimming="CharacterEllipsis"
                                                                     ToolTip.Tip="{Binding Name}" />
                                                                 <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                                    <TextBlock
+                                                                        Margin="4,0"
+                                                                        VerticalAlignment="Center"
+                                                                        Classes="muted"
+                                                                        IsVisible="{Binding AlsoOn, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                        Text="{Binding AlsoOn}"
+                                                                        ToolTip.Tip="{Binding EventTitle, StringFormat='Fires on {0}'}" />
                                                                     <TextBlock
                                                                         Margin="4,0"
                                                                         VerticalAlignment="Center"

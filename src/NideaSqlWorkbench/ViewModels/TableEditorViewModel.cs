@@ -275,7 +275,14 @@ public sealed partial class TriggerRow : ObservableObject
     public string ServerDdl { get; private set; }
     public TextDocument Document { get; }
     public string Timing { get; private set; }
+    /// <summary>INSERT, UPDATE or DELETE; several comma-separated for a MariaDB 12.3+ multi-event trigger ("INSERT,UPDATE").</summary>
     public string Event { get; private set; }
+    /// <summary>The section it's listed in: its first event.</summary>
+    public string SectionEvent => ObjectScript.FirstTriggerEvent(Event);
+    /// <summary>"INSERT OR UPDATE".</summary>
+    public string EventTitle => ObjectScript.TriggerEventDisplay(Event);
+    /// <summary>A multi-event trigger's other events, shown beside its name ("+ UPDATE"); empty for one event.</summary>
+    public string AlsoOn => Event.Contains(',') ? "+ " + string.Join(", ", Event.Split(',').Skip(1)) : "";
 
     [ObservableProperty]
     public partial string Name { get; set; } = "";
@@ -297,6 +304,8 @@ public sealed partial class TriggerRow : ObservableObject
         if (ObjectScript.ParseTriggerTiming(text) is { } te && (te.Timing != Timing || te.Event != Event))
         {
             (Timing, Event) = te;
+            OnPropertyChanged(nameof(AlsoOn));
+            OnPropertyChanged(nameof(EventTitle));
             SectionChanged?.Invoke(this);
         }
     }
@@ -380,14 +389,16 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     /// <summary>The table's columns in the selected index's Index Columns list.</summary>
     public ObservableCollection<IndexColumnEntry> IndexColumns { get; } = [];
     /// <summary>IGNORED indexes (the Visible box): MariaDB 10.6 and later.</summary>
-    public bool SupportsIgnoredIndexes => _connection.IsMariaDb && ServerVersionAtLeast(_connection.ServerVersion, 10, 6);
+    public bool SupportsIgnoredIndexes => _connection.Info.IgnoredIndexes;
     public static string[] FkActions { get; } = ["RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"];
     public static string[] CommonTypes { get; } =
     [
         "int(11)", "int(10) unsigned", "bigint(20)", "tinyint(1)", "smallint(6)", "mediumint(9)", "decimal(10,2)", "double", "float",
         "varchar(45)", "varchar(255)", "char(36)", "text", "mediumtext", "longtext", "json", "date", "datetime", "timestamp",
-        "time", "year(4)", "blob", "longblob", "binary(16)", "varbinary(255)", "enum('a','b')", "set('a','b')", "bit(1)", "uuid", "inet6",
+        "time", "year(4)", "blob", "longblob", "binary(16)", "varbinary(255)", "enum('a','b')", "set('a','b')", "bit(1)",
     ];
+    /// <summary>The type list for this server: <see cref="CommonTypes"/> plus the newer types it has (uuid, inet4, vector...).</summary>
+    public IReadOnlyList<string> ColumnTypes => field ??= _connection.Info.ColumnTypes(CommonTypes);
 
     [ObservableProperty]
     public partial string TableName { get; set; }
@@ -545,7 +556,7 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         foreach (var tr in s.Triggers.Where(tr => tr.Table.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderBy(tr => tr.Name))
         {
             var ddl = ObjectScript.ForDisplay(await _connection.Schemas.GetCreateStatementAsync(Schema, tr.Name, "TRIGGER"), "TRIGGER", Schema);
-            rows.Add(new TriggerRow(tr.Name, ddl, tr.Timing.ToUpperInvariant(), tr.Event.ToUpperInvariant()));
+            rows.Add(new TriggerRow(tr.Name, ddl, tr.Timing.ToUpperInvariant(), tr.Event.ToUpperInvariant().Replace(" ", "")));
         }
         SelectedTrigger = null;
         foreach (var g in TriggerGroups) g.Triggers.Clear();
@@ -557,16 +568,18 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     /// <summary>Puts a trigger in its section, and moves it when its DDL's timing or event changes.</summary>
     private void Place(TriggerRow row)
     {
-        GroupOf(row.Timing, row.Event).Triggers.Add(row);
+        GroupOf(row.Timing, row.SectionEvent).Triggers.Add(row);
         row.SectionChanged += r =>
         {
             foreach (var g in TriggerGroups) g.Triggers.Remove(r);
-            GroupOf(r.Timing, r.Event).Triggers.Add(r);
+            GroupOf(r.Timing, r.SectionEvent).Triggers.Add(r);
             SelectedTrigger = r;
         };
     }
 
-    private TriggerGroup GroupOf(string timing, string ev) => TriggerGroups.First(g => g.Timing == timing && g.Event == ev);
+    // an unexpected timing or event (a newer server's) goes in the first section rather than failing to open the table
+    private TriggerGroup GroupOf(string timing, string ev) =>
+        TriggerGroups.FirstOrDefault(g => g.Timing == timing && g.Event == ev) ?? TriggerGroups[0];
 
     /// <summary>The "+" on a section: a new trigger from the template, for that timing and event (put in place by Apply).</summary>
     [RelayCommand]
@@ -791,12 +804,6 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         }
         if (index.Kind == IndexKind.Primary && Columns.FirstOrDefault(c => Reference(c) == entry.Reference) is { } col && col.PrimaryKey != entry.Included)
             col.PrimaryKey = entry.Included;   // the PK tick follows (SyncPrimary keeps the order just written)
-    }
-
-    private static bool ServerVersionAtLeast(string version, int major, int minor)
-    {
-        var m = System.Text.RegularExpressions.Regex.Match(version.Replace("5.5.5-", ""), @"(\d+)\.(\d+)");
-        return m.Success && (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)).CompareTo((major, minor)) >= 0;
     }
 
     [RelayCommand]

@@ -4,6 +4,7 @@ using NideaSqlWorkbench.Core.Completion;
 using NideaSqlWorkbench.Core.Connections;
 using NideaSqlWorkbench.Core.Db;
 using NideaSqlWorkbench.Core.Schema;
+using NideaSqlWorkbench.Core.Sql;
 
 namespace NideaSqlWorkbench.Services;
 
@@ -44,6 +45,8 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     public string Name => Profile.Name;
     public string ServerVersion => Meta.ServerVersion;
     public bool IsMariaDb => Meta.IsMariaDb;
+    /// <summary>Version and feature checks for this server (see <see cref="ServerInfo"/>).</summary>
+    public ServerInfo Info => Meta.Info;
 
     /// <summary>Server-wide user accounts etc. aren't cached: admin pages read them fresh.</summary>
     public ObservableCollection<string> RecentSchemas { get; } = [];
@@ -66,6 +69,16 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
             Completion.Collations = [.. (await Schemas.GetCollationsAsync()).Select(c => c.Collation)];
         }
         catch (Exception) { /* completion just has fewer lists */ }
+        try
+        {
+            // the server's own function list (MariaDB 10.6+) has the newer functions this version has; it isn't
+            // complete (native functions only), so it adds to the common list rather than replacing it
+            var fns = await Meta.QueryAsync("SELECT FUNCTION FROM information_schema.SQL_FUNCTIONS");
+            Completion.Functions = [.. SqlKeywords.CommonFunctions
+                .Union(fns.Select(r => ((string)r[0]!).ToUpperInvariant()).Where(f => f.All(SqlLexer.IsWordChar)), StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.Ordinal)];
+        }
+        catch (Exception) { /* older server or MySQL: the common list */ }
     }
 
     /// <summary>A new session for an editor tab, opened in <paramref name="schema"/> (or the profile's default).</summary>

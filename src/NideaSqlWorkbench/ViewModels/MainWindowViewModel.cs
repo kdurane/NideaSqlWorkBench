@@ -27,7 +27,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public string WindowTitle => _shell.ActiveConnection is { } c ? $"Nidea SQL Workbench — {c.Name}" : "Nidea SQL Workbench";
 
-    public string StatusConnection => _shell.ActiveConnection is { } c ? $"{c.Name} · {c.Profile.Summary} · {c.ServerVersion}" : "Not connected";
+    public string StatusConnection => _shell.ActiveConnection is { } c ? $"{c.Name} · {c.Profile.Summary} · {c.Info.DisplayName}" : "Not connected";
     public SqlEditorViewModel? ActiveEditor => _shell.ActiveDocument as SqlEditorViewModel;
     public bool HasConnection => _shell.ActiveConnection is not null;
     public bool IsDark => Settings.Theme == "Dark";

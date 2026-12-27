@@ -27,11 +27,13 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
 
     public ConnectionProfile Profile => _profile;
     public string ServerVersion { get; private set; } = "";
+    /// <summary>The server's product, version and what it supports, parsed from <see cref="ServerVersion"/> on connect.</summary>
+    public ServerInfo Info { get; private set; } = ServerInfo.Unknown;
     public int ConnectionId { get; private set; }
     public string? CurrentSchema { get; private set; }
     public bool IsOpen => _connection?.State == ConnectionState.Open;
     public bool IsBusy => _gate.CurrentCount == 0;
-    public bool IsMariaDb => ServerVersion.Contains("MariaDB", StringComparison.OrdinalIgnoreCase);
+    public bool IsMariaDb => Info.IsMariaDb;
 
     /// <summary>The schema changed (USE, or the default schema set from the navigator).</summary>
     public event Action<string?>? SchemaChanged;
@@ -45,6 +47,7 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         await c.OpenAsync(ct);
         _connection = c;
         ServerVersion = c.ServerVersion;
+        Info = ServerInfo.Parse(c.ServerVersion);
         ConnectionId = c.ServerThread;
         if (_profile.SqlMode.Length > 0)
             await ExecuteNonQueryRawAsync($"SET SESSION sql_mode = '{_profile.SqlMode.Replace("'", "''")}'", ct);
@@ -208,7 +211,7 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
                 StatementIndex = index,
                 Line = statement.Line,
                 Duration = sw.Elapsed,
-                Error = e.Message,
+                Error = ServerErrors.Describe(e),
                 ErrorCode = e.Number,
                 Cancelled = ct.IsCancellationRequested || e.ErrorCode == MySqlErrorCode.QueryInterrupted,
             });

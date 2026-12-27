@@ -23,6 +23,8 @@ public sealed class CompletionEngine(SchemaCache? cache, CompletionOptions? opti
     public IReadOnlyList<string> Engines { get; set; } = ["InnoDB", "Aria", "MyISAM", "MEMORY", "CSV", "ARCHIVE", "SEQUENCE"];
     public IReadOnlyList<string> Charsets { get; set; } = ["utf8mb4", "utf8mb3", "latin1", "ascii", "binary"];
     public IReadOnlyList<string> Collations { get; set; } = ["utf8mb4_general_ci", "utf8mb4_unicode_ci", "utf8mb4_uca1400_ai_ci", "utf8mb4_bin"];
+    /// <summary>Function names offered: the common ones, plus this server's own list (newer functions) once read.</summary>
+    public IReadOnlyList<string> Functions { get; set; } = SqlKeywords.CommonFunctions;
 
     private static readonly string[] StatementStarts =
     [
@@ -94,7 +96,7 @@ public sealed class CompletionEngine(SchemaCache? cache, CompletionOptions? opti
                 await AddColumnsAsync(items, a, currentSchema, 0, ct);
                 items.AddRange(a.Tables.Select(t => Item(t.VisibleName, t.Alias is null ? CompletionKind.Table : CompletionKind.Alias,
                     t.Alias is null ? "table" : $"alias of {t.Table}", 1)));
-                items.AddRange(SqlKeywords.Functions.Words.Select(f => new CompletionItem(f, CompletionKind.Function, Case(f) + "(", "function", 2)));
+                items.AddRange(Functions.Select(f => new CompletionItem(f, CompletionKind.Function, Case(f) + "(", "function", 2)));
                 items.AddRange(new[] { "DISTINCT", "CASE", "WHEN", "NULL", "NOT", "EXISTS", "TRUE", "FALSE", "INTERVAL", "AND", "OR", "IN",
                     "LIKE", "IS", "BETWEEN", "FROM", "AS" }.Select(k => Keyword(k, 3)));
                 if (a.Tables.Count == 0) await AddTablesAsync(items, currentSchema, 4, ct);

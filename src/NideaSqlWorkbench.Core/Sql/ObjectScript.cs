@@ -130,8 +130,10 @@ public static class ObjectScript
         $"CREATE TRIGGER {SqlQuote.Identifier(name)} {timing} {ev} ON {SqlQuote.Identifier(table)} FOR EACH ROW\nBEGIN\n\nEND";
 
     /// <summary>
-    /// A trigger's timing and event as its DDL has them now (the two words after its name: BEFORE UPDATE...), upper
-    /// case, or null while they aren't there (being typed).
+    /// A trigger's timing and event as its DDL has them now (the words after its name: BEFORE UPDATE...), upper case,
+    /// or null while they aren't there (being typed). A MariaDB 12.3+ trigger for several events (BEFORE INSERT OR
+    /// UPDATE OF a, b) gives them comma-separated in INSERT, UPDATE, DELETE order ("INSERT,UPDATE"), as
+    /// information_schema.TRIGGERS and SHOW TRIGGERS do.
     /// </summary>
     public static (string Timing, string Event)? ParseTriggerTiming(string ddl)
     {
@@ -144,7 +146,24 @@ public static class ObjectScript
         if (i + 1 < tokens.Count && tokens[i].Kind == SqlTokenKind.Dot) i += 2;   // schema.name
         if (i + 1 >= tokens.Count) return null;
         var timing = tokens[i].Text(ddl).ToUpperInvariant();
-        var ev = tokens[i + 1].Text(ddl).ToUpperInvariant();
-        return TriggerTimings.Contains(timing) && TriggerEvents.Contains(ev) ? (timing, ev) : null;
+        if (!TriggerTimings.Contains(timing)) return null;
+        var events = new HashSet<string>();
+        for (i++; i < tokens.Count; i++)
+        {
+            var ev = tokens[i].Text(ddl).ToUpperInvariant();
+            if (!TriggerEvents.Contains(ev)) return null;
+            events.Add(ev);
+            i++;
+            if (ev == "UPDATE" && i < tokens.Count && tokens[i].Text(ddl).Equals("OF", StringComparison.OrdinalIgnoreCase))
+                while (i < tokens.Count && !(tokens[i].Kind == SqlTokenKind.Word && tokens[i].Text(ddl).ToUpperInvariant() is "OR" or "ON")) i++;
+            if (i >= tokens.Count || !tokens[i].Text(ddl).Equals("OR", StringComparison.OrdinalIgnoreCase)) break;
+        }
+        return events.Count == 0 ? null : (timing, string.Join(",", TriggerEvents.Where(events.Contains)));
     }
+
+    /// <summary>A trigger event as information_schema gives it ("INSERT,UPDATE") the way it's written in SQL: INSERT OR UPDATE.</summary>
+    public static string TriggerEventDisplay(string ev) => ev.Replace(",", " OR ");
+
+    /// <summary>The first of a trigger's events ("INSERT,UPDATE" → INSERT): the table editor section it's listed in.</summary>
+    public static string FirstTriggerEvent(string ev) => ev.Split(',')[0].Trim().ToUpperInvariant();
 }

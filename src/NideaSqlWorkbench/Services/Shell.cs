@@ -119,7 +119,7 @@ public sealed partial class Shell : ObservableObject
                 return null;
             }
             entry.Status = OutputStatus.Ok;
-            entry.Message = $"Connected: {conn.ServerVersion}";
+            entry.Message = $"Connected: {conn.Info.DisplayName}";
             entry.Duration = ValueFormatter.FormatDuration(sw.Elapsed);
             if (openQuery)
             {

@@ -261,7 +261,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
                 node.Children.Add(fks);
                 var triggers = schema.Triggers.Where(tr => tr.Table.Equals(t.Name, StringComparison.OrdinalIgnoreCase)).ToList();
                 node.Children.Add(Folder(NavKind.TriggersFolder, "Triggers", t.Schema,
-                    triggers.Select(tr => new NavNode(NavKind.Trigger, tr.Name, t.Schema, tr.Name) { Detail = $"{tr.Timing} {tr.Event}" }), t.Name));
+                    triggers.Select(tr => new NavNode(NavKind.Trigger, tr.Name, t.Schema, tr.Name) { Detail = $"{tr.Timing} {ObjectScript.TriggerEventDisplay(tr.Event)}" }), t.Name));
             },
         };
 

@@ -87,6 +87,9 @@ public sealed class DumpRestorer(DbEndpoint endpoint)
                 ct.ThrowIfCancellationRequested();
                 var text = st.Text;
                 if (options.ForceTargetSchema && Skip(st)) continue;
+                // a schema-qualified trigger would go back into the dump's schema, not the one being loaded into
+                if (options.ForceTargetSchema && options.TargetSchema is { Length: > 0 } loadInto && text.Contains("TRIGGER", StringComparison.OrdinalIgnoreCase))
+                    text = SqlNames.RetargetTrigger(text, loadInto);
 
                 // a statement with a ';' inside (routine bodies) can't share a batch: the server would split it
                 var alone = options.ContinueOnError || text.Length >= SmallStatement || text.Contains(';');

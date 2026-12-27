@@ -13,7 +13,7 @@ public sealed partial class ConnectionTile(ConnectionProfile profile, bool isOpe
     public ConnectionProfile Profile { get; } = profile;
     public string Name => Profile.Name;
     public string Summary => Profile.Summary;
-    public string? Version => Profile.LastServerVersion.Length > 0 ? Profile.LastServerVersion : null;
+    public string? Version => Profile.LastServerVersion.Length > 0 ? Core.Db.ServerInfo.Parse(Profile.LastServerVersion).DisplayName : null;
     public string LastUsed => Profile.LastConnected is { } t ? "Last used " + t.ToLocalTime().ToString("g") : "Never connected";
     public bool IsOpen { get; } = isOpen;
 }

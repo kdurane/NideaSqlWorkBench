@@ -528,7 +528,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         {
             entry.Status = OutputStatus.Error;
             entry.Message = e.Message;
-            await _shell.Dialogs.ShowErrorAsync("Apply failed", $"Nothing was saved (the changes were rolled back).\n\n{e.Message}");
+            await _shell.Dialogs.ShowErrorAsync("Apply failed", $"Nothing was saved (the changes were rolled back).\n\n{ServerErrors.Describe(e)}");
             return;
         }
 

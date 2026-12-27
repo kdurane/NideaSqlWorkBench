@@ -6,7 +6,11 @@ namespace NideaSqlWorkbench.Core.Sql;
 /// </summary>
 public static class SqlKeywords
 {
-    /// <summary>Reserved words (MariaDB 11.x).</summary>
+    /// <summary>
+    /// Reserved words of every MariaDB version from 10.11 on (quoting a name that needs it on only some versions is
+    /// harmless). Measured on real servers, each keyword tried as an unquoted column name: newly reserved in 11.8
+    /// VECTOR, SQL_AFTER_GTIDS, SQL_BEFORE_GTIDS; in 12.3 CONVERSION, CURRENT_PATH; in 13.0 TO_DATE, ROW_NUMBER.
+    /// </summary>
     public static readonly FrozenWordSet Reserved = new("""
         ACCESSIBLE ADD ALL ALTER ANALYZE AND AS ASC ASENSITIVE BEFORE BETWEEN BIGINT BINARY BLOB BOTH BY CALL CASCADE CASE
         CHANGE CHAR CHARACTER CHECK COLLATE COLUMN CONDITION CONSTRAINT CONTINUE CONVERT CREATE CROSS CURRENT_DATE
@@ -27,6 +31,8 @@ public static class SqlKeywords
         STATS_PERSISTENT STATS_SAMPLE_PAGES STRAIGHT_JOIN TABLE TERMINATED THEN TINYBLOB TINYINT TINYTEXT TO TRAILING TRIGGER
         TRUE UNDO UNION UNIQUE UNLOCK UNSIGNED UPDATE USAGE USE USING UTC_DATE UTC_TIME UTC_TIMESTAMP VALUES VARBINARY
         VARCHAR VARCHARACTER VARYING WHEN WHERE WHILE WINDOW WITH WRITE XOR YEAR_MONTH ZEROFILL
+        CONVERSION CURRENT_PATH MASTER_DEMOTE_TO_REPLICA MASTER_DEMOTE_TO_SLAVE PORTION SQL_AFTER_GTIDS SQL_BEFORE_GTIDS
+        TO_DATE VECTOR
         """);
 
     /// <summary>Keywords that aren't reserved (can be names unquoted), but read as keywords in an editor.</summary>
@@ -62,7 +68,7 @@ public static class SqlKeywords
         BIGINT BINARY BIT BLOB BOOL BOOLEAN CHAR DATE DATETIME DEC DECIMAL DOUBLE ENUM FIXED FLOAT GEOMETRY
         GEOMETRYCOLLECTION INET4 INET6 INT INTEGER JSON LINESTRING LONGBLOB LONGTEXT MEDIUMBLOB MEDIUMINT MEDIUMTEXT
         MULTILINESTRING MULTIPOINT MULTIPOLYGON NUMERIC POINT POLYGON REAL ROW SET SMALLINT TEXT TIME TIMESTAMP TINYBLOB
-        TINYINT TINYTEXT UUID VARBINARY VARCHAR VECTOR YEAR
+        TINYINT TINYTEXT UUID VARBINARY VARCHAR VECTOR XMLTYPE YEAR SYS_REFCURSOR
         """);
 
     /// <summary>Built-in functions.</summary>
@@ -88,8 +94,23 @@ public static class SqlKeywords
         TIME TIME_FORMAT TIME_TO_SEC TIMEDIFF TIMESTAMP TIMESTAMPADD TIMESTAMPDIFF TO_BASE64 TO_CHAR TO_DAYS TO_SECONDS TRIM
         TRUNCATE UCASE UNCOMPRESS UNCOMPRESSED_LENGTH UNHEX UNIX_TIMESTAMP UPDATEXML UPPER USER UTC_DATE UTC_TIME UTC_TIMESTAMP
         UUID UUID_SHORT VALUES VAR_POP VAR_SAMP VARIANCE VERSION WEEK WEEKDAY WEEKOFYEAR WEIGHT_STRING YEAR YEARWEEK
-        VEC_DISTANCE VEC_DISTANCE_COSINE VEC_DISTANCE_EUCLIDEAN VEC_FROMTEXT VEC_TOTEXT NEXTVAL LASTVAL SETVAL
-        """);
+        NEXTVAL LASTVAL SETVAL
+        """, NewerFunctionWords);
+
+    /// <summary>
+    /// Functions only newer servers have (11.x and later). Coloured always; offered by completion only when the
+    /// server lists them in information_schema.SQL_FUNCTIONS (see CompletionEngine.Functions).
+    /// </summary>
+    public const string NewerFunctionWords = """
+        FORMAT_BYTES FORMAT_PICO_TIME JSON_ARRAY_INTERSECT JSON_KEY_VALUE JSON_OBJECT_FILTER_KEYS JSON_OBJECT_TO_ARRAY
+        JSON_SCHEMA_VALID KDF MBRCOVEREDBY MONTHS_BETWEEN OLD_VALUE ST_COLLECT ST_GEOHASH ST_ISVALID ST_LATFROMGEOHASH
+        ST_LONGFROMGEOHASH ST_POINTFROMGEOHASH ST_SIMPLIFY ST_VALIDATE TO_DATE TO_NUMBER TRUNC UUID_V4 UUID_V7
+        VEC_DISTANCE VEC_DISTANCE_COSINE VEC_DISTANCE_EUCLIDEAN VEC_FROMTEXT VEC_TOTEXT
+        """;
+
+    /// <summary>Functions every supported server (10.11 on) has: completion's starting list.</summary>
+    public static readonly string[] CommonFunctions = Functions.Words.Except(NewerFunctionWords.Split((char[]?)null,
+        StringSplitOptions.RemoveEmptyEntries)).ToArray();
 
     public static bool IsKeyword(ReadOnlySpan<char> word) => Reserved.Contains(word) || NonReserved.Contains(word) || DataTypes.Contains(word);
 
@@ -104,9 +125,9 @@ public sealed class FrozenWordSet
     private readonly HashSet<string> _set;
     private readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> _lookup;
 
-    public FrozenWordSet(string words)
+    public FrozenWordSet(string words, string? moreWords = null)
     {
-        Words = words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
+        Words = (words + " " + moreWords).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
         _set = new HashSet<string>(Words, StringComparer.OrdinalIgnoreCase);
         _lookup = _set.GetAlternateLookup<ReadOnlySpan<char>>();
     }
