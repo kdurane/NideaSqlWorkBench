@@ -48,14 +48,29 @@ public sealed class SqlEditorSupport
         editor.TextArea.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
         // a gap between the line numbers and the text (otherwise the text touches them)
         editor.TextArea.LeftMargins.Add(new Avalonia.Controls.Shapes.Rectangle { Width = 8, Fill = Brushes.Transparent });
+        // settings live for the whole app: only listen while on screen, or a closed tab (and its results) is never freed
         if (_settings is { } st)
-            st.PropertyChanged += (_, e) =>
+        {
+            editor.AttachedToVisualTree += (_, _) =>
             {
-                if (e.PropertyName != nameof(Services.AppSettings.BoldKeywords) || _colorizer is null) return;
-                _colorizer.BoldKeywords = st.BoldKeywords;
-                _editor.TextArea.TextView.Redraw();
+                st.PropertyChanged += OnSettingChanged;
+                ApplyBoldKeywords();
             };
+            editor.DetachedFromVisualTree += (_, _) => st.PropertyChanged -= OnSettingChanged;
+        }
         editor.ContextMenu = BuildContextMenu();
+    }
+
+    private void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Services.AppSettings.BoldKeywords)) ApplyBoldKeywords();
+    }
+
+    private void ApplyBoldKeywords()
+    {
+        if (_colorizer is null || _settings is null || _colorizer.BoldKeywords == _settings.BoldKeywords) return;
+        _colorizer.BoldKeywords = _settings.BoldKeywords;
+        _editor.TextArea.TextView.Redraw();
     }
 
     /// <summary>Items a view adds to the right-click menu (run, beautify...), after the editing ones.</summary>
