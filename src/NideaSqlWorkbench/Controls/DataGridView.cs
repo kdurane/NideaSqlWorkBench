@@ -460,7 +460,7 @@ public sealed class DataGridView : Grid
                     w = Math.Max(w, Measure(text, false, v is null).Width + CellPadding * 2);
                     if (w > 360) break;
                 }
-                _widths[c] = Math.Clamp(Math.Ceiling(w), 40, 360);
+                _widths[c] = src.SavedColumnWidth(c) ?? Math.Clamp(Math.Ceiling(w), 40, 360);
             }
             Relayout();
         }
@@ -806,6 +806,7 @@ public sealed class DataGridView : Grid
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             base.OnPointerReleased(e);
+            if (_resizeColumn >= 0 && _widths[_resizeColumn] != _resizeStartWidth) _owner.Source?.ColumnWidthChanged(_resizeColumn, _widths[_resizeColumn]);
             if (_dragging || _resizeColumn >= 0) _owner.RaiseCurrentCellChanged();
             _dragging = false;
             _resizeColumn = -1;
@@ -842,6 +843,7 @@ public sealed class DataGridView : Grid
                 w = Math.Max(w, Measure(v is null ? "NULL" : OneLine(src.FormatValue(v)), false, v is null).Width + CellPadding * 2);
             }
             _widths[c] = Math.Min(Math.Ceiling(w), 1200);
+            src.ColumnWidthChanged(c, _widths[c]);
             Relayout();
             _owner.UpdateScrollBars();
             InvalidateVisual();

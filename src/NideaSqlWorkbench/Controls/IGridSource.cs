@@ -23,6 +23,12 @@ public interface IGridSource
     /// <summary>Sorts by a column: +1 ascending, -1 descending, 0 back to the original order.</summary>
     void Sort(int column, int direction);
 
+    /// <summary>A width the user set for this column before (in an earlier result), or null to measure it.</summary>
+    double? SavedColumnWidth(int column) => null;
+
+    /// <summary>The user resized a column (drag or double-click fit).</summary>
+    void ColumnWidthChanged(int column, double width) { }
+
     /// <summary>Raised when rows or cells change; the grid redraws.</summary>
     event Action? Changed;
 }

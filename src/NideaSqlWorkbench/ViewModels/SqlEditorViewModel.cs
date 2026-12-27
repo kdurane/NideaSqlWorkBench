@@ -132,6 +132,12 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
 
     partial void OnIsDirtyChanged(bool value) => UpdateTitle();
 
+    /// <summary>
+    /// A throwaway query tab (Select Rows from the navigator): closing it never asks about its text, edited or not,
+    /// as in Workbench. Saving it to a file makes it a normal tab.
+    /// </summary>
+    public bool IsScratch { get; set; }
+
     /// <summary>What the auto-save keeps of this tab.</summary>
     public SavedTab ToSavedTab() => new()
     {
@@ -140,6 +146,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         FilePath = FilePath,
         IsDirty = FilePath is not null && IsDirty,
         Generated = FilePath is null && !IsDirty,
+        Scratch = IsScratch,
         Schema = CurrentSchema,
         Caret = View?.CaretOffset ?? _restoredCaret,
     };
@@ -150,6 +157,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     public void RestoreFrom(SavedTab tab)
     {
         FilePath = tab.FilePath;
+        IsScratch = tab.Scratch;
         // untitled: edited unless the app wrote the text (saves from before Generated existed count as edited)
         IsDirty = tab.FilePath is null ? !tab.Generated : tab.IsDirty;
         _restoredCaret = Math.Clamp(tab.Caret, 0, Document.TextLength);
@@ -316,7 +324,10 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
                     if (result.HasResultSet)
                     {
                         var needsKey = EditableResult.NeedsTableKey(result);
-                        var rs = new ResultSetViewModel(result, ++_resultNumber, session.CurrentSchema, ApplyChangesAsync, keyPending: needsKey);
+                        var rs = new ResultSetViewModel(result, ++_resultNumber, session.CurrentSchema, ApplyChangesAsync, keyPending: needsKey)
+                        {
+                            WidthScope = _connection.Profile.Id,
+                        };
                         newResults.Add(rs);
                         if (needsKey) _ = LoadTableKeyAsync(rs);
                     }
@@ -627,9 +638,9 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         if (FilePath is not null && IsDirty && !kept &&
             !await _shell.Dialogs.ConfirmAsync("Unsaved changes", $"{Path.GetFileName(FilePath)} has unsaved changes. Close without saving?", "Close without saving"))
             return false;
-        // an untitled tab's text exists nowhere else: closing it on its own would lose it (unless the app wrote it, as
-        // Select Rows does, and it hasn't been touched since)
-        if (FilePath is null && IsDirty && Document.TextLength > 0 && !string.IsNullOrWhiteSpace(Document.Text) && !kept &&
+        // an untitled tab's text exists nowhere else: closing it on its own would lose it (unless the app wrote it and
+        // it hasn't been touched since, or it's a throwaway Select Rows tab)
+        if (FilePath is null && IsDirty && !IsScratch && Document.TextLength > 0 && !string.IsNullOrWhiteSpace(Document.Text) && !kept &&
             !await _shell.Dialogs.ConfirmAsync("Close tab", $"{_baseTitle} has text that isn't saved to a file. Close it and lose the text?", "Close"))
             return false;
         if (Results.Any(r => r.HasChanges) &&

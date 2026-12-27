@@ -355,6 +355,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
         if (node is null || SelectedConnection is not { } conn || node.Kind is not (NavKind.Table or NavKind.View or NavKind.Sequence)) return;
         var sql = $"SELECT * FROM {SqlQuote.Qualified(node.Schema, node.Table!)}";
         var editor = _shell.NewQuery(conn, sql + ";\n", node.Schema, node.Table);
+        editor.IsScratch = true;
         editor.ExecuteAllCommand.Execute(null);
     }
 

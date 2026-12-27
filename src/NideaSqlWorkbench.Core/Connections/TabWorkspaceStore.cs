@@ -12,6 +12,8 @@ public sealed record SavedTab
     public bool IsDirty { get; init; }
     /// <summary>An untitled tab whose text the app wrote (Select Rows...) and nobody has edited: closes without asking.</summary>
     public bool Generated { get; init; }
+    /// <summary>A Select Rows tab: a throwaway query, closes without asking even after edits.</summary>
+    public bool Scratch { get; init; }
     public string? Schema { get; init; }
     public int Caret { get; init; }
     /// <summary>An object editor tab: VIEW, PROCEDURE, FUNCTION, TRIGGER or EVENT (null for a SQL tab).</summary>

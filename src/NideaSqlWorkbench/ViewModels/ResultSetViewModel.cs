@@ -22,10 +22,35 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     {
         Result = result;
         Number = number;
+        _currentSchema = currentSchema;
         Data = new EditableResult(result, currentSchema, keyPending);
         _apply = apply;
         _view = [.. Enumerable.Range(0, Data.Rows.Count)];
         Data.Changed += OnDataChanged;
+    }
+
+    /// <summary>
+    /// The connection's id when column widths the user sets should be remembered (SQL editor results); null for the
+    /// admin pages' grids.
+    /// </summary>
+    public string? WidthScope { get; init; }
+
+    private readonly string? _currentSchema;
+
+    private string? WidthKey(int column)
+    {
+        if (WidthScope is null || column >= Data.Columns.Count) return null;
+        var c = Data.Columns[column];
+        if (c.BaseTable.Length == 0 || c.BaseColumn.Length == 0) return null;   // computed: no real column to tie it to
+        var schema = c.BaseSchema.Length > 0 ? c.BaseSchema : _currentSchema ?? "";
+        return ColumnWidthStore.Key(WidthScope, schema, c.BaseTable, c.BaseColumn);
+    }
+
+    public double? SavedColumnWidth(int column) => WidthKey(column) is { } k ? ColumnWidthStore.Get(k) : null;
+
+    public void ColumnWidthChanged(int column, double width)
+    {
+        if (WidthKey(column) is { } k) ColumnWidthStore.Set(k, width);
     }
 
     public QueryResult Result { get; }
