@@ -120,13 +120,93 @@ public sealed partial class IndexRow : ObservableObject
     [ObservableProperty]
     public partial string Comment { get; set; } = "";
 
+    /// <summary>USING BTREE / HASH (empty: the engine's default).</summary>
+    [ObservableProperty]
+    public partial string StorageType { get; set; } = "";
+
+    /// <summary>MariaDB 10.6+ IGNORED (the Visible box unticked).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Visible))]
+    public partial bool Ignored { get; set; }
+
+    public bool Visible
+    {
+        get => !Ignored;
+        set => Ignored = !value;
+    }
+
+    public bool IsPrimary => Kind == IndexKind.Primary;
+    /// <summary>FULLTEXT and SPATIAL indexes take no USING.</summary>
+    public bool HasStorageType => Kind is not (IndexKind.Fulltext or IndexKind.Spatial);
+
+    partial void OnKindChanged(IndexKind value)
+    {
+        OnPropertyChanged(nameof(IsPrimary));
+        OnPropertyChanged(nameof(HasStorageType));
+    }
+
+    /// <summary>The columns as a list: name, name(10), name DESC.</summary>
+    public List<string> ColumnList => [.. Columns.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+    public static IndexRow From(IndexDef i) => new()
+    {
+        Name = i.Name, Kind = i.Kind, Columns = string.Join(", ", i.Columns), Comment = i.Comment, StorageType = i.StorageType, Ignored = i.Ignored,
+    };
+
     public IndexDef ToDef() => new()
     {
         Name = Kind == IndexKind.Primary ? "PRIMARY" : Name.Trim(),
         Kind = Kind,
-        Columns = Columns.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+        Columns = ColumnList,
         Comment = Comment,
+        StorageType = Kind is IndexKind.Fulltext or IndexKind.Spatial ? "" : StorageType ?? "",
+        Ignored = Ignored && Kind != IndexKind.Primary,
     };
+}
+
+/// <summary>
+/// A table column in the Index Columns list of the selected index: ticked if it's in the index, its place there,
+/// ASC / DESC and prefix length. Edits go straight back into the index row's column list.
+/// </summary>
+public sealed partial class IndexColumnEntry(string column, string reference, Action<IndexColumnEntry> changed) : ObservableObject
+{
+    private bool _loading;
+
+    /// <summary>The column's name as now (shown).</summary>
+    public string Column { get; } = column;
+    /// <summary>The name the index list uses for it: its name when loaded (a rename is applied at Build).</summary>
+    public string Reference { get; } = reference;
+
+    [ObservableProperty]
+    public partial bool Included { get; set; }
+
+    /// <summary>Its place in the index, from 1 (null: not in it).</summary>
+    [ObservableProperty]
+    public partial int? Position { get; set; }
+
+    [ObservableProperty]
+    public partial string Order { get; set; } = "ASC";
+
+    /// <summary>Prefix length (empty: the whole column).</summary>
+    [ObservableProperty]
+    public partial string Length { get; set; } = "";
+
+    /// <summary>The index list entry: name, name(10), name DESC.</summary>
+    public string Token => Reference + (Length.Trim().Length > 0 ? $"({Length.Trim()})" : "") + (Order == "DESC" ? " DESC" : "");
+
+    public void Load(bool included, int? position, string order, string length)
+    {
+        _loading = true;
+        Included = included;
+        Position = position;
+        Order = order;
+        Length = length;
+        _loading = false;
+    }
+
+    partial void OnIncludedChanged(bool value) { if (!_loading) changed(this); }
+    partial void OnOrderChanged(string value) { if (!_loading) changed(this); }
+    partial void OnLengthChanged(string value) { if (!_loading) changed(this); }
 }
 
 public sealed partial class ForeignKeyRow : ObservableObject
@@ -258,6 +338,14 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         TableName = table ?? "new_table";
         Title = table is null ? "new_table - Table" : $"{table} - Table";
         CanClose = true;
+        Columns.CollectionChanged += (_, e) =>
+        {
+            foreach (ColumnRow c in e.NewItems ?? Array.Empty<ColumnRow>()) c.PropertyChanged += OnColumnPropertyChanged;
+            foreach (ColumnRow c in e.OldItems ?? Array.Empty<ColumnRow>()) c.PropertyChanged -= OnColumnPropertyChanged;
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                foreach (var c in Columns) { c.PropertyChanged -= OnColumnPropertyChanged; c.PropertyChanged += OnColumnPropertyChanged; }
+            if (!_showing) ColumnsChanged();
+        };
         if (table is null)
         {
             Columns.Add(new ColumnRow { Name = "id", Type = "int(11)", PrimaryKey = true, NotNull = true, AutoIncrement = true });
@@ -282,7 +370,17 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     private IEnumerable<TriggerRow> AllTriggers => TriggerGroups.SelectMany(g => g.Triggers);
     public ObservableCollection<string> Engines { get; } = ["InnoDB", "Aria", "MyISAM", "MEMORY"];
     public ObservableCollection<string> Collations { get; } = [];
-    public static IndexKind[] IndexKinds { get; } = Enum.GetValues<IndexKind>();
+    /// <summary>The kinds an index row can be switched to (the primary key is the PK ticks / the PRIMARY row).</summary>
+    public static IndexKind[] IndexKinds { get; } = [IndexKind.Index, IndexKind.Unique, IndexKind.Fulltext, IndexKind.Spatial];
+    public static string[] IndexStorageTypes { get; } = ["", "BTREE", "HASH"];
+    public static string[] SortOrders { get; } = ["ASC", "DESC"];
+    public static string[] RowFormats { get; } = ["", "DYNAMIC", "COMPACT", "REDUNDANT", "COMPRESSED", "FIXED", "PAGE"];
+    public static string[] KeyBlockSizes { get; } = ["", "1", "2", "4", "8", "16"];
+    public static string[] PackKeysValues { get; } = ["", "0", "1", "DEFAULT"];
+    /// <summary>The table's columns in the selected index's Index Columns list.</summary>
+    public ObservableCollection<IndexColumnEntry> IndexColumns { get; } = [];
+    /// <summary>IGNORED indexes (the Visible box): MariaDB 10.6 and later.</summary>
+    public bool SupportsIgnoredIndexes => _connection.IsMariaDb && ServerVersionAtLeast(_connection.ServerVersion, 10, 6);
     public static string[] FkActions { get; } = ["RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"];
     public static string[] CommonTypes { get; } =
     [
@@ -307,10 +405,27 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     public partial string AutoIncrement { get; set; } = "";
 
     [ObservableProperty]
+    public partial string RowFormat { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string KeyBlockSize { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool Checksum { get; set; }
+
+    [ObservableProperty]
+    public partial string PackKeys { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool DelayKeyWrite { get; set; }
+
+    [ObservableProperty]
     public partial ColumnRow? SelectedColumn { get; set; }
 
     [ObservableProperty]
     public partial IndexRow? SelectedIndex { get; set; }
+
+    partial void OnSelectedIndexChanged(IndexRow? value) => RefreshIndexColumns();
 
     [ObservableProperty]
     public partial ForeignKeyRow? SelectedForeignKey { get; set; }
@@ -392,11 +507,20 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         Collation = def.Collation;
         Comment = def.Comment;
         AutoIncrement = "";
+        RowFormat = def.RowFormat;
+        KeyBlockSize = def.KeyBlockSize;
+        Checksum = def.Checksum;
+        PackKeys = def.PackKeys;
+        DelayKeyWrite = def.DelayKeyWrite;
+        var selectedIndex = SelectedIndex?.Name;
+        _showing = true;
         Columns.Clear();
         foreach (var c in def.Columns) Columns.Add(ColumnRow.From(c, def.Indexes));
         Indexes.Clear();
-        foreach (var i in def.Indexes)
-            Indexes.Add(new IndexRow { Name = i.Name, Kind = i.Kind, Columns = string.Join(", ", i.Columns), Comment = i.Comment });
+        foreach (var i in def.Indexes) Indexes.Add(IndexRow.From(i));
+        _showing = false;
+        SelectedIndex = Indexes.FirstOrDefault(i => i.Name == selectedIndex) ?? Indexes.FirstOrDefault();
+        RefreshIndexColumns();
         ForeignKeys.Clear();
         foreach (var f in def.ForeignKeys)
             ForeignKeys.Add(new ForeignKeyRow
@@ -504,9 +628,10 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         var cols = Columns.Where(c => c.Name.Trim().Length > 0).ToList();
         // the index grid still names a renamed column by its old name: it means the same column
         var renames = DdlGenerator.Renames(new TableDef { Columns = [.. cols.Select(c => c.ToDef())] });
-        var indexes = Indexes.Select(i => i.ToDef().WithRenames(renames)).Where(i => i.Kind != IndexKind.Primary).ToList();
-        var pk = cols.Where(c => c.PrimaryKey).Select(c => c.Name.Trim()).ToList();
-        if (pk.Count > 0) indexes.Insert(0, new IndexDef { Name = "PRIMARY", Kind = IndexKind.Primary, Columns = pk });
+        SyncPrimary();
+        // the primary key is the PRIMARY row (kept in step with the PK ticks): its column order, lengths, storage type
+        var indexes = Indexes.Where(i => i.ToDef().Columns.Count > 0 || i.Kind != IndexKind.Primary)
+            .Select(i => i.ToDef().WithRenames(renames)).OrderBy(i => i.Kind != IndexKind.Primary).ToList();
         foreach (var c in cols.Where(c => c.Unique && !c.PrimaryKey))
         {
             var name = c.Name.Trim();
@@ -524,6 +649,11 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
             Collation = Collation ?? "",
             Comment = Comment,
             AutoIncrement = long.TryParse(AutoIncrement, out var ai) ? ai : null,
+            RowFormat = RowFormat ?? "",
+            KeyBlockSize = KeyBlockSize ?? "",
+            Checksum = Checksum,
+            PackKeys = PackKeys ?? "",
+            DelayKeyWrite = DelayKeyWrite,
             Columns = [.. cols.Select(c => c.ToDef())],
             Indexes = indexes,
             ForeignKeys = [.. ForeignKeys.Select(f => f.ToDef(Schema)).Where(f => f.Name.Length > 0 && f.Columns.Count > 0)],
@@ -574,10 +704,105 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         SelectedColumn = c;
     }
 
+    private bool _showing;
+    private bool _syncing;
+
+    private void OnColumnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!_showing && e.PropertyName is nameof(ColumnRow.Name) or nameof(ColumnRow.PrimaryKey)) ColumnsChanged();
+    }
+
+    private void ColumnsChanged()
+    {
+        SyncPrimary();
+        RefreshIndexColumns();
+    }
+
+    /// <summary>The name an index row uses for a column: its name when loaded (renames are applied at Build).</summary>
+    private static string Reference(ColumnRow c) => c.OriginalName ?? c.Name.Trim();
+
+    /// <summary>
+    /// Keeps the PRIMARY index row in step with the PK ticks: unticked columns leave it, newly ticked ones go at the end,
+    /// the rest keep their order and prefix lengths (a (b, a) key stays (b, a)). No PK ticked: no PRIMARY row.
+    /// </summary>
+    private void SyncPrimary()
+    {
+        if (_syncing || _showing) return;
+        _syncing = true;
+        try
+        {
+            var ticked = Columns.Where(c => c.PrimaryKey && c.Name.Trim().Length > 0).Select(Reference).ToList();
+            var row = Indexes.FirstOrDefault(i => i.Kind == IndexKind.Primary);
+            if (ticked.Count == 0)
+            {
+                if (row is not null) Indexes.Remove(row);
+                return;
+            }
+            if (row is null)
+            {
+                row = new IndexRow { Name = "PRIMARY", Kind = IndexKind.Primary };
+                Indexes.Insert(0, row);
+            }
+            var kept = row.ColumnList.Where(t => ticked.Contains(IndexDef.SplitColumn(t).Name, StringComparer.OrdinalIgnoreCase)).ToList();
+            kept.AddRange(ticked.Where(n => !kept.Any(t => IndexDef.SplitColumn(t).Name.Equals(n, StringComparison.OrdinalIgnoreCase))));
+            var text = string.Join(", ", kept);
+            if (row.Columns != text) row.Columns = text;
+        }
+        finally { _syncing = false; }
+    }
+
+    /// <summary>Fills Index Columns for the selected index: every table column, ticked and numbered where it's in the index.</summary>
+    private void RefreshIndexColumns()
+    {
+        if (_syncing || _showing) return;
+        IndexColumns.Clear();
+        if (SelectedIndex is not { } index) return;
+        var list = index.ColumnList.Select(IndexDef.SplitColumn).ToList();
+        foreach (var c in Columns.Where(c => c.Name.Trim().Length > 0))
+        {
+            var entry = new IndexColumnEntry(c.Name.Trim(), Reference(c), IndexColumnChanged);
+            var at = list.FindIndex(x => x.Name.Equals(entry.Reference, StringComparison.OrdinalIgnoreCase));
+            if (at >= 0)
+            {
+                var suffix = list[at].Suffix;
+                var desc = suffix.EndsWith(" DESC", StringComparison.Ordinal);
+                var length = suffix.StartsWith('(') ? suffix[1..suffix.IndexOf(')')] : "";
+                entry.Load(true, at + 1, desc ? "DESC" : "ASC", length);
+            }
+            IndexColumns.Add(entry);
+        }
+    }
+
+    /// <summary>A tick, order or length changed in Index Columns: write the selected index's column list again.</summary>
+    private void IndexColumnChanged(IndexColumnEntry entry)
+    {
+        if (SelectedIndex is not { } index) return;
+        var tokens = index.ColumnList;
+        var at = tokens.FindIndex(t => IndexDef.SplitColumn(t).Name.Equals(entry.Reference, StringComparison.OrdinalIgnoreCase));
+        if (!entry.Included) { if (at >= 0) tokens.RemoveAt(at); }
+        else if (at >= 0) tokens[at] = entry.Token;
+        else tokens.Add(entry.Token);
+        index.Columns = string.Join(", ", tokens);
+        // numbers in place (rebuilding the list would take the focus from a length being typed)
+        foreach (var e in IndexColumns)
+        {
+            var i = tokens.FindIndex(t => IndexDef.SplitColumn(t).Name.Equals(e.Reference, StringComparison.OrdinalIgnoreCase));
+            e.Position = i < 0 ? null : i + 1;
+        }
+        if (index.Kind == IndexKind.Primary && Columns.FirstOrDefault(c => Reference(c) == entry.Reference) is { } col && col.PrimaryKey != entry.Included)
+            col.PrimaryKey = entry.Included;   // the PK tick follows (SyncPrimary keeps the order just written)
+    }
+
+    private static bool ServerVersionAtLeast(string version, int major, int minor)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(version.Replace("5.5.5-", ""), @"(\d+)\.(\d+)");
+        return m.Success && (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)).CompareTo((major, minor)) >= 0;
+    }
+
     [RelayCommand]
     private void AddIndex()
     {
-        var row = new IndexRow { Name = $"idx_{TableName}_{Indexes.Count + 1}", Columns = SelectedColumn?.Name ?? "" };
+        var row = new IndexRow { Name = $"idx_{TableName}_{Indexes.Count + 1}", Columns = SelectedColumn is { } c ? Reference(c) : "" };
         Indexes.Add(row);
         SelectedIndex = row;
     }
@@ -585,7 +810,11 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     [RelayCommand]
     private void RemoveIndex()
     {
-        if (SelectedIndex is { } i) Indexes.Remove(i);
+        if (SelectedIndex is not { } i) return;
+        if (i.Kind == IndexKind.Primary)
+            foreach (var c in Columns) c.PrimaryKey = false;   // the primary key is the PK ticks: untick them (SyncPrimary removes the row)
+        else Indexes.Remove(i);
+        SelectedIndex = Indexes.FirstOrDefault();
     }
 
     [RelayCommand]

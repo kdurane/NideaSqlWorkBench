@@ -23,11 +23,6 @@ public sealed class TableImportOptions
     /// <summary>Delete the table's rows first (inside the import's transaction, so a failed import keeps them).</summary>
     public bool DeleteExistingRows { get; init; }
     public required IReadOnlyList<ImportMapping> Columns { get; init; }
-    public static readonly string[] DefaultNullMarkers = ["NULL", "\\N"];
-    /// <summary>Empty fields go in as NULL (otherwise as '').</summary>
-    public bool EmptyAsNull { get; init; } = true;
-    /// <summary>Text that means NULL ("NULL", "\N"); compared exactly.</summary>
-    public IReadOnlyList<string> NullMarkers { get; init; } = DefaultNullMarkers;
     public DuplicateHandling Duplicates { get; init; } = DuplicateHandling.Error;
     /// <summary>Values that don't fit the column are errors, not silently cut or zeroed (strict sql_mode for the import).</summary>
     public bool Strict { get; init; } = true;
@@ -93,7 +88,6 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
         var suffix = o.Duplicates == DuplicateHandling.Replace
             ? " ON DUPLICATE KEY UPDATE " + string.Join(", ", o.Columns.Select(c => $"{SqlQuote.Identifier(c.Target)} = VALUES({SqlQuote.Identifier(c.Target)})"))
             : "";
-        var nulls = new HashSet<string>(o.NullMarkers, StringComparer.Ordinal);
 
         var sb = new StringBuilder();
         long rows = 0, batchFirstRow = 1;
@@ -129,7 +123,8 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
                 if (i > 0) sb.Append(',');
                 var src = o.Columns[i].Source;
                 var v = src < row.Length ? row[src] : null;
-                if (v is null || nulls.Contains(v) || (o.EmptyAsNull && v.Length == 0)) sb.Append("NULL");
+                // the reader has turned the file's NULLs (JSON null, unquoted CSV NULL, empty cells...) into null
+                if (v is null) sb.Append("NULL");
                 else sb.Append(SqlQuote.String(v));
             }
             sb.Append(')');

@@ -35,12 +35,39 @@ public class TransferTests
     }
 
     [Fact]
+    public void Csv_NullOnlyWhenUnquoted()
+    {
+        // as LOAD DATA: unquoted NULL / \N (and empty, if EmptyAsNull) are NULL; quoted they're text
+        var path = TempFile(".csv", "a,b,c,d,e,f\nNULL,\"NULL\",\\N,\"\\N\",,\"\"\n");
+        try
+        {
+            using var r = TabularReader.Open(path, new TabularOptions());
+            Assert.Equal(Show(null, "NULL", null, "\\N", null, ""), Show(r.ReadRows().Single()));
+            using var keep = TabularReader.Open(path, new TabularOptions { EmptyAsNull = false });
+            Assert.Equal(Show(null, "NULL", null, "\\N", "", ""), Show(keep.ReadRows().Single()));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Json_NullOnlyForJsonNull()
+    {
+        var path = TempFile(".json", "[{\"a\": null, \"b\": \"NULL\", \"c\": \"\"}]");
+        try
+        {
+            using var r = TabularReader.Open(path, new TabularOptions());
+            Assert.Equal(Show(null, "NULL", ""), Show(r.ReadRows().Single()));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Csv_QuotesNewlinesAndDetectedSemicolon()
     {
         var path = TempFile(".csv", "id;name;note\r\n1;\"Smith; John\";\"line1\nline2\"\r\n2;\"say \"\"hi\"\"\";\r\n\r\n3;x\n");
         try
         {
-            using var r = TabularReader.Open(path, new TabularOptions());
+            using var r = TabularReader.Open(path, new TabularOptions { EmptyAsNull = false });
             Assert.Equal(';', r.Delimiter);
             Assert.Equal(["id", "name", "note"], r.Columns);
             var rows = r.ReadRows().ToList();

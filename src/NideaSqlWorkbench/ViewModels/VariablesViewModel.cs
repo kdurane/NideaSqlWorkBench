@@ -61,8 +61,11 @@ public sealed partial class VariablesViewModel : AdminPageViewModel
         if (SelectedVariable is not { } v) return;
         var value = await Shell.Dialogs.PromptAsync("Set global variable", $"New value for {v.Name} (SET GLOBAL; lost at restart unless also in the options file):", v.Value);
         if (value is null) return;
-        var literal = double.TryParse(value, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture, out _) || value.Equals("ON", StringComparison.OrdinalIgnoreCase) || value.Equals("OFF", StringComparison.OrdinalIgnoreCase)
-            ? value : SqlQuote.String(value);
+        // numbers and the keywords ON / OFF / TRUE / FALSE / DEFAULT as they are (quoted, DEFAULT would be a string value)
+        var trimmed = value.Trim();
+        var literal = double.TryParse(trimmed, global::System.Globalization.NumberStyles.Float, global::System.Globalization.CultureInfo.InvariantCulture, out _) ||
+                      trimmed.ToUpperInvariant() is "ON" or "OFF" or "TRUE" or "FALSE" or "DEFAULT"
+            ? trimmed : SqlQuote.String(value);
         var sql = $"SET GLOBAL {v.Name} = {literal}";
         try
         {

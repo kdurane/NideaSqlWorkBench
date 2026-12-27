@@ -16,11 +16,20 @@ public sealed class TabularOptions
     public bool HasHeader { get; init; } = true;
     /// <summary>Excel sheet to read (null = the first).</summary>
     public string? Sheet { get; init; }
+    /// <summary>CSV: an unquoted field with this text is NULL ("NULL", "\N"); quoted ("NULL") it's the text.</summary>
+    public IReadOnlyList<string> NullMarkers { get; init; } = DefaultNullMarkers;
+    /// <summary>CSV: an unquoted empty field is NULL (a quoted "" is always an empty string).</summary>
+    public bool EmptyAsNull { get; init; } = true;
+
+    public static readonly string[] DefaultNullMarkers = ["NULL", "\\N"];
 }
 
 /// <summary>
 /// Rows of a CSV/TSV, JSON or Excel file as text (null = no value), for Table Data Import. Values keep the file's text
 /// (numbers as written, Excel dates as yyyy-MM-dd[ HH:mm:ss]) and the server converts them to the column types.
+/// Each format says NULL its own way, and the reader turns that into null: JSON null; an empty Excel cell; in CSV an
+/// unquoted NULL or \N (and an unquoted empty field, if <see cref="TabularOptions.EmptyAsNull"/>), as LOAD DATA reads
+/// them. Any other value, the text "NULL" in a JSON string or a quoted CSV field included, is text.
 /// </summary>
 public abstract class TabularReader : IDisposable
 {
@@ -84,7 +93,7 @@ internal sealed class CsvTabularReader : TabularReader
         _options = options;
         _delimiter = options.Delimiter != '\0' ? options.Delimiter : DetectDelimiter(path, options.Quote);
         var first = Records(null).FirstOrDefault() ?? [];
-        _columns = options.HasHeader ? CleanNames(first) : CleanNames(first.Select(_ => (string?)null));
+        _columns = options.HasHeader ? CleanNames(first.Select(f => f.Text)) : CleanNames(first.Select(_ => (string?)null));
     }
 
     public override IReadOnlyList<string> Columns => _columns;
@@ -97,24 +106,29 @@ internal sealed class CsvTabularReader : TabularReader
         foreach (var rec in Records(p => Progress = p))
         {
             if (skip) { skip = false; continue; }
-            if (rec.Count == 1 && rec[0].Length == 0) continue;   // blank line
+            if (rec.Count == 1 && rec[0] is { Text.Length: 0, Quoted: false }) continue;   // blank line
             var row = new string?[_columns.Count];
-            for (var i = 0; i < row.Length && i < rec.Count; i++) row[i] = rec[i];
+            for (var i = 0; i < row.Length && i < rec.Count; i++)
+            {
+                var (text, quoted) = rec[i];
+                row[i] = !quoted && (_options.NullMarkers.Contains(text) || (_options.EmptyAsNull && text.Length == 0)) ? null : text;
+            }
             yield return row;
         }
         Progress = 1;
     }
 
     /// <summary>RFC 4180 records: quoted fields may hold the delimiter, doubled quotes and line breaks.</summary>
-    private IEnumerable<List<string>> Records(Action<double>? progress)
+    private IEnumerable<List<(string Text, bool Quoted)>> Records(Action<double>? progress)
     {
         using var fs = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
         using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1 << 16);
         var length = Math.Max(1, fs.Length);
         var quote = _options.Quote;
         var field = new StringBuilder();
-        var record = new List<string>();
+        var record = new List<(string Text, bool Quoted)>();
         var inQuotes = false;
+        var quoted = false;
         var any = false;
         var count = 0;
         int c;
@@ -132,13 +146,14 @@ internal sealed class CsvTabularReader : TabularReader
                 else field.Append(ch);
                 continue;
             }
-            if (ch == quote && field.Length == 0) { inQuotes = true; continue; }
-            if (ch == _delimiter) { record.Add(field.ToString()); field.Clear(); continue; }
+            if (ch == quote && field.Length == 0) { inQuotes = quoted = true; continue; }
+            if (ch == _delimiter) { record.Add((field.ToString(), quoted)); field.Clear(); quoted = false; continue; }
             if (ch is '\r' or '\n')
             {
                 if (ch == '\r' && reader.Peek() == '\n') reader.Read();
-                record.Add(field.ToString());
+                record.Add((field.ToString(), quoted));
                 field.Clear();
+                quoted = false;
                 yield return record;
                 record = [];
                 any = false;
@@ -149,7 +164,7 @@ internal sealed class CsvTabularReader : TabularReader
         }
         if (any)
         {
-            record.Add(field.ToString());
+            record.Add((field.ToString(), quoted));
             yield return record;
         }
     }

@@ -6,6 +6,7 @@
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     x:DataType="vm:TableEditorViewModel"
     Background="{DynamicResource AppPanelBackgroundBrush}">
+
     <UserControl.Styles>
         <!--
             The tick-box columns' headers (PK, NN...) centred over their tick boxes. A column has no style classes or
@@ -189,10 +190,10 @@
                     </Border>
                     <Grid RowDefinitions="*,Auto,140">
                         <DataGrid
-                            Classes="columnsGrid"
                             AutoGenerateColumns="False"
                             CanUserReorderColumns="False"
                             CanUserSortColumns="False"
+                            Classes="columnsGrid"
                             ItemsSource="{Binding Columns}"
                             SelectedItem="{Binding SelectedColumn}">
                             <DataGrid.Columns>
@@ -201,9 +202,7 @@
                                     x:DataType="vm:ColumnRow"
                                     Binding="{Binding Name}"
                                     Header="Column Name" />
-                                <DataGridTemplateColumn
-                                    Width="170"
-                                    Header="Datatype">
+                                <DataGridTemplateColumn Width="170" Header="Datatype">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate x:DataType="vm:ColumnRow">
                                             <TextBlock
@@ -358,44 +357,161 @@
                                 VerticalAlignment="Center"
                                 Classes="muted"
                                 FontSize="11.5"
-                                Text="Columns: comma separated, optionally with a prefix length, e.g. name(10), id. The primary key follows the PK ticks on the Columns tab." />
+                                Text="Tick the columns in the order the index should use. The primary key also follows the PK ticks on the Columns tab." />
                         </StackPanel>
                     </Border>
-                    <DataGrid
-                        AutoGenerateColumns="False"
-                        CanUserSortColumns="False"
-                        ItemsSource="{Binding Indexes}"
-                        SelectedItem="{Binding SelectedIndex}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn
-                                Width="200"
+                    <Grid ColumnDefinitions="2*,4,2*,4,260">
+                        <!--  The indexes  -->
+                        <DataGrid
+                            AutoGenerateColumns="False"
+                            CanUserSortColumns="False"
+                            ItemsSource="{Binding Indexes}"
+                            SelectedItem="{Binding SelectedIndex}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn
+                                    Width="*"
+                                    x:DataType="vm:IndexRow"
+                                    Binding="{Binding Name}"
+                                    Header="Index Name" />
+                                <DataGridTemplateColumn Width="120" Header="Type">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate x:DataType="vm:IndexRow">
+                                            <Panel>
+                                                <TextBlock
+                                                    Margin="12,0"
+                                                    VerticalAlignment="Center"
+                                                    IsVisible="{Binding IsPrimary}"
+                                                    Text="PRIMARY" />
+                                                <ComboBox
+                                                    HorizontalAlignment="Stretch"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    IsVisible="{Binding !IsPrimary}"
+                                                    ItemsSource="{x:Static vm:TableEditorViewModel.IndexKinds}"
+                                                    SelectedItem="{Binding Kind}" />
+                                            </Panel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <GridSplitter
+                            Grid.Column="1"
+                            Background="{DynamicResource AppBorderBrush}"
+                            ResizeDirection="Columns" />
+
+                        <!--  The selected index's columns: every table column, ticked where it's in the index  -->
+                        <DockPanel Grid.Column="2">
+                            <TextBlock
+                                Margin="8,6"
+                                Classes="muted"
+                                DockPanel.Dock="Top"
+                                Text="Index Columns" />
+                            <DataGrid
+                                AutoGenerateColumns="False"
+                                CanUserSortColumns="False"
+                                IsEnabled="{Binding SelectedIndex, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                ItemsSource="{Binding IndexColumns}">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Width="36" Header="">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate x:DataType="vm:IndexColumnEntry">
+                                                <CheckBox HorizontalAlignment="Center" IsChecked="{Binding Included}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn
+                                        Width="*"
+                                        x:DataType="vm:IndexColumnEntry"
+                                        Binding="{Binding Column}"
+                                        Header="Column"
+                                        IsReadOnly="True" />
+                                    <DataGridTextColumn
+                                        Width="40"
+                                        x:DataType="vm:IndexColumnEntry"
+                                        Binding="{Binding Position}"
+                                        Header="#"
+                                        IsReadOnly="True" />
+                                    <DataGridTemplateColumn Width="90" Header="Order">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate x:DataType="vm:IndexColumnEntry">
+                                                <ComboBox
+                                                    HorizontalAlignment="Stretch"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    IsVisible="{Binding Included}"
+                                                    ItemsSource="{x:Static vm:TableEditorViewModel.SortOrders}"
+                                                    SelectedItem="{Binding Order}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Width="80" Header="Length">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate x:DataType="vm:IndexColumnEntry">
+                                                <TextBox
+                                                    Margin="0"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    IsVisible="{Binding Included}"
+                                                    PlaceholderText="full"
+                                                    Text="{Binding Length}"
+                                                    ToolTip.Tip="Prefix length: index only the first n characters (bytes for binary types)" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <GridSplitter
+                            Grid.Column="3"
+                            Background="{DynamicResource AppBorderBrush}"
+                            ResizeDirection="Columns" />
+
+                        <!--  The selected index's options  -->
+                        <DockPanel
+                            Grid.Column="4"
+                            Margin="10,6"
+                            DataContext="{Binding SelectedIndex}"
+                            IsVisible="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).SelectedIndex, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+                            <StackPanel
                                 x:DataType="vm:IndexRow"
-                                Binding="{Binding Name}"
-                                Header="Index Name" />
-                            <DataGridTemplateColumn Width="120" Header="Type">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate x:DataType="vm:IndexRow">
-                                        <ComboBox
-                                            HorizontalAlignment="Stretch"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            ItemsSource="{x:Static vm:TableEditorViewModel.IndexKinds}"
-                                            SelectedItem="{Binding Kind}" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn
-                                Width="*"
+                                DockPanel.Dock="Top"
+                                Spacing="6">
+                                <TextBlock Classes="muted" Text="Index Options" />
+                                <Grid
+                                    Classes="form"
+                                    ColumnDefinitions="Auto,*"
+                                    RowDefinitions="Auto">
+                                    <TextBlock Text="Storage Type" />
+                                    <ComboBox
+                                        Grid.Column="1"
+                                        HorizontalAlignment="Stretch"
+                                        Classes="compact"
+                                        IsEnabled="{Binding HasStorageType}"
+                                        ItemsSource="{x:Static vm:TableEditorViewModel.IndexStorageTypes}"
+                                        SelectedItem="{Binding StorageType}"
+                                        ToolTip.Tip="USING BTREE or HASH. Empty: the engine's default (HASH for MEMORY tables, BTREE otherwise)." />
+                                </Grid>
+                                <CheckBox
+                                    Content="Visible"
+                                    IsChecked="{Binding Visible}"
+                                    IsEnabled="{Binding !IsPrimary}"
+                                    IsVisible="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).SupportsIgnoredIndexes, FallbackValue=False}"
+                                    ToolTip.Tip="Unticked: IGNORED. The index is kept up to date but the optimizer doesn't use it, so you can see what dropping it would do without dropping it. Switching it back is instant." />
+                                <TextBlock
+                                    Margin="0,4,0,0"
+                                    Classes="muted"
+                                    Text="Index Comment" />
+                            </StackPanel>
+                            <TextBox
+                                Margin="0"
+                                VerticalContentAlignment="Top"
                                 x:DataType="vm:IndexRow"
-                                Binding="{Binding Columns}"
-                                Header="Columns" />
-                            <DataGridTextColumn
-                                Width="200"
-                                x:DataType="vm:IndexRow"
-                                Binding="{Binding Comment}"
-                                Header="Comment" />
-                        </DataGrid.Columns>
-                    </DataGrid>
+                                AcceptsReturn="True"
+                                Text="{Binding Comment}"
+                                TextWrapping="Wrap" />
+                        </DockPanel>
+                    </Grid>
                 </DockPanel>
             </TabItem>
             <TabItem Header="Foreign Keys">
@@ -605,19 +721,97 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Options">
-                <Grid
-                    Margin="14"
-                    VerticalAlignment="Top"
-                    Classes="form"
-                    ColumnDefinitions="Auto,240"
-                    RowDefinitions="Auto">
-                    <TextBlock Text="Next AUTO_INCREMENT" />
-                    <TextBox
-                        Grid.Column="1"
-                        Classes="compact"
-                        PlaceholderText="(leave as is)"
-                        Text="{Binding AutoIncrement}" />
-                </Grid>
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Grid
+                        Margin="14"
+                        VerticalAlignment="Top"
+                        Classes="form"
+                        ColumnDefinitions="Auto,240,*"
+                        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                        <Grid.Styles>
+                            <Style Selector="TextBlock.hint">
+                                <Setter Property="Margin" Value="14,3,0,3" />
+                                <Setter Property="FontSize" Value="11.5" />
+                                <Setter Property="TextWrapping" Value="Wrap" />
+                                <Setter Property="MaxWidth" Value="560" />
+                                <Setter Property="HorizontalAlignment" Value="Left" />
+                            </Style>
+                        </Grid.Styles>
+                        <TextBlock Grid.Row="0" Text="Next AUTO_INCREMENT" />
+                        <TextBox
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            Classes="compact"
+                            PlaceholderText="(leave as is)"
+                            Text="{Binding AutoIncrement}" />
+                        <TextBlock
+                            Grid.Row="0"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="The value the next inserted row gets. Lower than the highest id already used, the server takes the next free one." />
+                        <TextBlock Grid.Row="1" Text="Row Format" />
+                        <ComboBox
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Classes="compact"
+                            ItemsSource="{x:Static vm:TableEditorViewModel.RowFormats}"
+                            SelectedItem="{Binding RowFormat}" />
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="How rows are stored. InnoDB: DYNAMIC (the usual), COMPACT, REDUNDANT, COMPRESSED. Aria: PAGE, FIXED, DYNAMIC. MyISAM: FIXED, DYNAMIC. Empty: the engine default. Changing it rebuilds the table." />
+                        <TextBlock Grid.Row="2" Text="Key Block Size" />
+                        <ComboBox
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Classes="compact"
+                            ItemsSource="{x:Static vm:TableEditorViewModel.KeyBlockSizes}"
+                            SelectedItem="{Binding KeyBlockSize}" />
+                        <TextBlock
+                            Grid.Row="2"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="KB. InnoDB: the compressed page size of a COMPRESSED table (8 is common). MyISAM / Aria: the index block size. Empty: not set. Clearing it later leaves the old size on each index (MariaDB keeps it there; harmless unless COMPRESSED)." />
+                        <TextBlock Grid.Row="3" Text="Pack Keys" />
+                        <ComboBox
+                            Grid.Row="3"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Classes="compact"
+                            ItemsSource="{x:Static vm:TableEditorViewModel.PackKeysValues}"
+                            SelectedItem="{Binding PackKeys}" />
+                        <TextBlock
+                            Grid.Row="3"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="MyISAM / Aria: 1 packs all indexes (smaller, faster reads, slower updates), DEFAULT only long CHAR / VARCHAR ones, 0 none. Ignored by InnoDB." />
+                        <TextBlock Grid.Row="4" Text="" />
+                        <CheckBox
+                            Grid.Row="4"
+                            Grid.Column="1"
+                            Content="Checksum"
+                            IsChecked="{Binding Checksum}" />
+                        <TextBlock
+                            Grid.Row="4"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="MyISAM / Aria: keep a live checksum of all rows. Updates get a little slower; corrupted tables are easier to find." />
+                        <TextBlock Grid.Row="5" Text="" />
+                        <CheckBox
+                            Grid.Row="5"
+                            Grid.Column="1"
+                            Content="Delay Key Writes"
+                            IsChecked="{Binding DelayKeyWrite}" />
+                        <TextBlock
+                            Grid.Row="5"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="MyISAM / Aria: write index changes when the table is closed, not on every update. Faster writes; a crash can leave the indexes to repair." />
+                    </Grid>
+                </ScrollViewer>
             </TabItem>
             <TabItem Header="SQL Preview">
                 <TextBox

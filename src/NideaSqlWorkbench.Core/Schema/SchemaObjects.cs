@@ -10,7 +10,8 @@ public sealed record ColumnInfo(
     public bool IsAutoIncrement => Extra.Contains("auto_increment", StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed record IndexInfo(string Name, bool Unique, string Type, IReadOnlyList<string> Columns, string Comment)
+/// <param name="Ignored">MariaDB 10.6+ IGNORED (the optimizer doesn't use it; it's still kept up to date).</param>
+public sealed record IndexInfo(string Name, bool Unique, string Type, IReadOnlyList<string> Columns, string Comment, bool Ignored = false)
 {
     public bool IsPrimary => Name == "PRIMARY";
 }
@@ -37,6 +38,9 @@ public sealed class TableInfo(string schema, string name, TableKind kind)
     public DateTime? Created { get; init; }
     public DateTime? Updated { get; init; }
     public string RowFormat { get; init; } = "";
+    /// <summary>The options the table was created or altered with, as information_schema.TABLES.CREATE_OPTIONS lists them
+    /// (row_format=DYNAMIC checksum=1 ...): only those set explicitly.</summary>
+    public string CreateOptions { get; init; } = "";
     /// <summary>Filled by <see cref="SchemaCache.LoadSchemaAsync"/> (all columns of a schema in one query).</summary>
     public List<ColumnInfo> Columns { get; } = [];
 }

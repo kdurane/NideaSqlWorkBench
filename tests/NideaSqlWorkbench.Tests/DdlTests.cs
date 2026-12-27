@@ -121,6 +121,47 @@ public class DdlTests
         Assert.Equal(("code", "(4) DESC"), IndexDef.SplitColumn("code(4) desc"));
         Assert.Equal("KEY `ix` (`a` DESC, `b`(4))", new IndexDef { Name = "ix", Columns = ["a DESC", "b(4)"] }.Definition());
     }
+
+    [Fact]
+    public void IgnoredOnlyIsSwitchedInPlace()
+    {
+        var o = Original() with { Indexes = [.. Original().Indexes, new IndexDef { Name = "ix_name", Columns = ["name"], StorageType = "BTREE" }] };
+        var n = o with { Indexes = [o.Indexes[0], o.Indexes[1] with { Ignored = true }] };
+        Assert.Equal("ALTER TABLE `shop`.`t`\n  ALTER INDEX `ix_name` IGNORED", DdlGenerator.AlterTable(o, n));
+        Assert.Equal("ALTER TABLE `shop`.`t`\n  ALTER INDEX `ix_name` NOT IGNORED", DdlGenerator.AlterTable(n, o));
+    }
+
+    [Fact]
+    public void IndexStorageTypeAndIgnoredInDefinition()
+    {
+        Assert.Equal("KEY `ix` (`a`) USING HASH COMMENT 'c' IGNORED",
+            new IndexDef { Name = "ix", Columns = ["a"], StorageType = "HASH", Comment = "c", Ignored = true }.Definition());
+        Assert.Equal("FULLTEXT KEY `ft` (`a`)", new IndexDef { Name = "ft", Kind = IndexKind.Fulltext, Columns = ["a"], StorageType = "BTREE" }.Definition());
+        var o = Original() with { Indexes = [.. Original().Indexes, new IndexDef { Name = "ix", Columns = ["name"], StorageType = "BTREE" }] };
+        var n = o with { Indexes = [o.Indexes[0], o.Indexes[1] with { StorageType = "HASH" }] };
+        Assert.Equal("ALTER TABLE `shop`.`t`\n  DROP INDEX `ix`,\n  ADD KEY `ix` (`name`) USING HASH", DdlGenerator.AlterTable(o, n));
+    }
+
+    [Fact]
+    public void TableOptionsSetAndCleared()
+    {
+        var o = Original();
+        var n = o with { RowFormat = "COMPRESSED", KeyBlockSize = "8", Checksum = true, PackKeys = "1", DelayKeyWrite = true };
+        Assert.Equal("ALTER TABLE `shop`.`t`\n  ROW_FORMAT=COMPRESSED KEY_BLOCK_SIZE=8 CHECKSUM=1 PACK_KEYS=1 DELAY_KEY_WRITE=1", DdlGenerator.AlterTable(o, n));
+        Assert.Equal("ALTER TABLE `shop`.`t`\n  ROW_FORMAT=DEFAULT KEY_BLOCK_SIZE=0 CHECKSUM=0 PACK_KEYS=DEFAULT DELAY_KEY_WRITE=0", DdlGenerator.AlterTable(n, o));
+        Assert.Equal("", DdlGenerator.AlterTable(n, n));
+        Assert.DoesNotContain("ROW_FORMAT", DdlGenerator.CreateTable(o));
+    }
+
+    [Fact]
+    public void CreateOptionsParsed()
+    {
+        const string opts = "row_format=DYNAMIC `page_compressed`=1 checksum=1 partitioned";
+        Assert.Equal("DYNAMIC", TableDef.CreateOption(opts, "row_format"));
+        Assert.Equal("1", TableDef.CreateOption(opts, "page_compressed"));
+        Assert.Equal("1", TableDef.CreateOption(opts, "checksum"));
+        Assert.Null(TableDef.CreateOption(opts, "pack_keys"));
+    }
 }
 
 public class DumpTests
@@ -162,5 +203,4 @@ public class ForeignKeyDdlTests
         var sql = DdlGenerator.AlterTable(T(Fk()), T(Fk("SET NULL")));
         Assert.Equal("ALTER TABLE `shop`.`orders`\n  DROP FOREIGN KEY `fk_c`;\nALTER TABLE `shop`.`orders`\n  ADD CONSTRAINT `fk_c` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE SET NULL ON UPDATE RESTRICT", sql);
     }
-
 }

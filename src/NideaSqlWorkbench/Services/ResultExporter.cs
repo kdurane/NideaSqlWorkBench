@@ -59,7 +59,9 @@ public static class ResultExporter
     private static long Delimited(ExportData d, string path, char sep)
     {
         using var w = new StreamWriter(path, false, new UTF8Encoding(true), 1 << 16);
-        string Q(string s) => s.IndexOfAny([sep, '"', '\n', '\r']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+        // quoted when it would otherwise read back as something else: the separator, quotes, line breaks, and text that
+        // an unquoted field means NULL by ("NULL", "\N", empty) — NULL itself is written unquoted
+        string Q(string s) => s.Length == 0 || s is "NULL" or "\\N" || s.IndexOfAny([sep, '"', '\n', '\r']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
         w.WriteLine(string.Join(sep, d.Headers.Select(Q)));
         long n = 0;
         foreach (var row in d.Rows)

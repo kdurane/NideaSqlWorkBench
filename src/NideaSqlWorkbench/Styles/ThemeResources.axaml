@@ -19,7 +19,6 @@
             <SolidColorBrush x:Key="AppToolbarBackgroundBrush" Color="#2B2B2C" />
             <SolidColorBrush x:Key="AppHeaderBackgroundBrush" Color="#2D2D30" />
             <SolidColorBrush x:Key="AppBorderBrush" Color="#3C3C3C" />
-            <SolidColorBrush x:Key="CheckBoxBorderBrush" Color="#6E6E72" />
             <SolidColorBrush x:Key="AppForegroundBrush" Color="#D4D4D4" />
             <SolidColorBrush x:Key="AppMutedForegroundBrush" Color="#9A9A9A" />
             <SolidColorBrush x:Key="AppAccentBrush" Color="#3794FF" />
@@ -27,6 +26,12 @@
             <SolidColorBrush x:Key="AppHoverBrush" Color="#2E3236" />
             <SolidColorBrush x:Key="AppSelectionBrush" Color="#094771" />
             <SolidColorBrush x:Key="AppInactiveSelectionBrush" Color="#37373D" />
+            <!--  Input borders and item states: one set for every control (see the aliases at the end).  -->
+            <SolidColorBrush x:Key="AppInputBorderBrush" Color="#5A5A5E" />
+            <SolidColorBrush x:Key="AppInputBorderHoverBrush" Color="#85858A" />
+            <SolidColorBrush x:Key="AppFocusBorderBrush" Color="#3794FF" />
+            <SolidColorBrush x:Key="AppSelectionHoverBrush" Color="#0B5A8E" />
+            <SolidColorBrush x:Key="AppSelectionForegroundBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="AppErrorBrush" Color="#F14C4C" />
             <SolidColorBrush x:Key="AppWarningBrush" Color="#CCA700" />
             <SolidColorBrush x:Key="AppSuccessBrush" Color="#73C991" />
@@ -37,11 +42,9 @@
             <!--  Result grid  -->
             <SolidColorBrush x:Key="GridBackgroundBrush" Color="#1E1E1E" />
             <SolidColorBrush x:Key="GridAltRowBrush" Color="#262628" />
-            <SolidColorBrush x:Key="GridHoverRowBrush" Color="#2C3036" />
             <SolidColorBrush x:Key="GridLineBrush" Color="#2E2E31" />
             <SolidColorBrush x:Key="GridHeaderBrush" Color="#2D2D30" />
             <SolidColorBrush x:Key="GridHeaderForegroundBrush" Color="#CCCCCC" />
-            <SolidColorBrush x:Key="GridSelectionBrush" Color="#264F78" />
             <SolidColorBrush x:Key="GridCurrentCellBrush" Color="#3794FF" />
             <SolidColorBrush x:Key="GridNullBrush" Color="#7A7A7A" />
             <SolidColorBrush x:Key="GridNullBackgroundBrush" Color="#262628" />
@@ -78,12 +81,50 @@
             <SolidColorBrush x:Key="IconStopBrush" Color="#E05555" />
             <SolidColorBrush x:Key="IconGoodBrush" Color="#73C991" />
             <SolidColorBrush x:Key="IconFolderBrush" Color="#C8A66A" />
-            <!--  Fluent overrides  -->
-            <SolidColorBrush x:Key="TreeViewItemForeground" Color="#D4D4D4" />
-            <SolidColorBrush x:Key="TreeViewItemForegroundSelected" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="#2A2D2E" />
-            <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="#094771" />
-            <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver" Color="#0B5A8E" />
+            <!--
+                Control states, all from the App brushes above, so every control and both themes agree: rest / hover /
+                focus border on inputs, hover / selected background on items. Change a colour above, not here.
+            -->
+            <StaticResource x:Key="CheckBoxBorderBrush" ResourceKey="AppInputBorderBrush" />
+            <StaticResource x:Key="TextControlBorderBrush" ResourceKey="AppInputBorderBrush" />
+            <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="AppInputBorderHoverBrush" />
+            <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="AppFocusBorderBrush" />
+            <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="AppInputBorderBrush" />
+            <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="AppInputBorderHoverBrush" />
+            <StaticResource x:Key="ComboBoxBorderBrushPressed" ResourceKey="AppFocusBorderBrush" />
+            <StaticResource x:Key="ComboBoxBackgroundBorderBrushFocused" ResourceKey="AppFocusBorderBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundPointerOver" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundPressed" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundSelected" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundSelectedPointerOver" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundSelectedPressed" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundPointerOver" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundPressed" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundSelected" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundSelectedPointerOver" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundSelectedPressed" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListLowBrush" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListMediumBrush" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListAccentLowBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="SystemControlHighlightListAccentMediumBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListAccentHighBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="TreeViewItemForeground" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="TreeViewItemForegroundSelected" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="TreeViewItemBackgroundPointerOver" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="TreeViewItemBackgroundSelected" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="TreeViewItemBackgroundSelectedPointerOver" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="DataGridRowSelectedBackgroundBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="DataGridRowSelectedHoveredBackgroundBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" ResourceKey="AppSelectionHoverBrush" />
+            <x:Double x:Key="DataGridRowSelectedBackgroundOpacity">1</x:Double>
+            <x:Double x:Key="DataGridRowSelectedUnfocusedBackgroundOpacity">1</x:Double>
+            <x:Double x:Key="DataGridRowSelectedHoveredBackgroundOpacity">1</x:Double>
+            <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
+            <StaticResource x:Key="GridSelectionBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="GridHoverRowBrush" ResourceKey="AppHoverBrush" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
@@ -104,7 +145,6 @@
             <SolidColorBrush x:Key="DockDocumentTabPointerOverForegroundBrush" Color="#1E1E1E" />
             <SolidColorBrush x:Key="DockDocumentTabClosePointerOverForegroundBrush" Color="#1E1E1E" />
             <SolidColorBrush x:Key="DockTabHoverBackgroundBrush" Color="#E2E2E2" />
-            <SolidColorBrush x:Key="CheckBoxBorderBrush" Color="#8A8A8A" />
             <SolidColorBrush x:Key="AppForegroundBrush" Color="#1E1E1E" />
             <SolidColorBrush x:Key="AppMutedForegroundBrush" Color="#6A6A6A" />
             <SolidColorBrush x:Key="AppAccentBrush" Color="#0063B1" />
@@ -112,6 +152,12 @@
             <SolidColorBrush x:Key="AppHoverBrush" Color="#E0E6EC" />
             <SolidColorBrush x:Key="AppSelectionBrush" Color="#CCE4F7" />
             <SolidColorBrush x:Key="AppInactiveSelectionBrush" Color="#E4E6F1" />
+            <!--  Input borders and item states: one set for every control (see the aliases at the end).  -->
+            <SolidColorBrush x:Key="AppInputBorderBrush" Color="#ABABAB" />
+            <SolidColorBrush x:Key="AppInputBorderHoverBrush" Color="#707070" />
+            <SolidColorBrush x:Key="AppFocusBorderBrush" Color="#0063B1" />
+            <SolidColorBrush x:Key="AppSelectionHoverBrush" Color="#BBDAF3" />
+            <SolidColorBrush x:Key="AppSelectionForegroundBrush" Color="#000000" />
             <SolidColorBrush x:Key="AppErrorBrush" Color="#C42B1C" />
             <SolidColorBrush x:Key="AppWarningBrush" Color="#9D6B00" />
             <SolidColorBrush x:Key="AppSuccessBrush" Color="#2E7D32" />
@@ -121,11 +167,9 @@
             <SolidColorBrush x:Key="AppTileHoverBrush" Color="#EAF2FB" />
             <SolidColorBrush x:Key="GridBackgroundBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="GridAltRowBrush" Color="#F4F6F8" />
-            <SolidColorBrush x:Key="GridHoverRowBrush" Color="#E8F1FA" />
             <SolidColorBrush x:Key="GridLineBrush" Color="#E2E2E2" />
             <SolidColorBrush x:Key="GridHeaderBrush" Color="#EDEDED" />
             <SolidColorBrush x:Key="GridHeaderForegroundBrush" Color="#2A2A2A" />
-            <SolidColorBrush x:Key="GridSelectionBrush" Color="#CCE4F7" />
             <SolidColorBrush x:Key="GridCurrentCellBrush" Color="#0063B1" />
             <SolidColorBrush x:Key="GridNullBrush" Color="#8A8A8A" />
             <SolidColorBrush x:Key="GridNullBackgroundBrush" Color="#F2F2F2" />
@@ -160,11 +204,50 @@
             <SolidColorBrush x:Key="IconStopBrush" Color="#C62828" />
             <SolidColorBrush x:Key="IconGoodBrush" Color="#2E7D32" />
             <SolidColorBrush x:Key="IconFolderBrush" Color="#B08A4A" />
-            <SolidColorBrush x:Key="TreeViewItemForeground" Color="#1E1E1E" />
-            <SolidColorBrush x:Key="TreeViewItemForegroundSelected" Color="#000000" />
-            <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="#E8E8E8" />
-            <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="#CCE4F7" />
-            <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver" Color="#BBDAF3" />
+            <!--
+                Control states, all from the App brushes above, so every control and both themes agree: rest / hover /
+                focus border on inputs, hover / selected background on items. Change a colour above, not here.
+            -->
+            <StaticResource x:Key="CheckBoxBorderBrush" ResourceKey="AppInputBorderBrush" />
+            <StaticResource x:Key="TextControlBorderBrush" ResourceKey="AppInputBorderBrush" />
+            <StaticResource x:Key="TextControlBorderBrushPointerOver" ResourceKey="AppInputBorderHoverBrush" />
+            <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="AppFocusBorderBrush" />
+            <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="AppInputBorderBrush" />
+            <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="AppInputBorderHoverBrush" />
+            <StaticResource x:Key="ComboBoxBorderBrushPressed" ResourceKey="AppFocusBorderBrush" />
+            <StaticResource x:Key="ComboBoxBackgroundBorderBrushFocused" ResourceKey="AppFocusBorderBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundPointerOver" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundPressed" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundSelected" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundSelectedPointerOver" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemBackgroundSelectedPressed" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundPointerOver" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundPressed" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundSelected" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundSelectedPointerOver" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="ComboBoxItemForegroundSelectedPressed" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="MenuFlyoutItemBackgroundPointerOver" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="MenuFlyoutItemBackgroundPressed" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListLowBrush" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListMediumBrush" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListAccentLowBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="SystemControlHighlightListAccentMediumBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="SystemControlHighlightListAccentHighBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="TreeViewItemForeground" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="TreeViewItemForegroundSelected" ResourceKey="AppSelectionForegroundBrush" />
+            <StaticResource x:Key="TreeViewItemBackgroundPointerOver" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="TreeViewItemBackgroundSelected" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="TreeViewItemBackgroundSelectedPointerOver" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="DataGridRowSelectedBackgroundBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="DataGridRowSelectedHoveredBackgroundBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" ResourceKey="AppSelectionHoverBrush" />
+            <x:Double x:Key="DataGridRowSelectedBackgroundOpacity">1</x:Double>
+            <x:Double x:Key="DataGridRowSelectedUnfocusedBackgroundOpacity">1</x:Double>
+            <x:Double x:Key="DataGridRowSelectedHoveredBackgroundOpacity">1</x:Double>
+            <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
+            <StaticResource x:Key="GridSelectionBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="GridHoverRowBrush" ResourceKey="AppHoverBrush" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>

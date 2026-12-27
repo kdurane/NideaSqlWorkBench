@@ -94,7 +94,7 @@ public sealed class SchemaCache(DbSession? session)
             foreach (var r in await Session.QueryAsync(
                          """
                          SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH, AUTO_INCREMENT,
-                                TABLE_COLLATION, TABLE_COMMENT, CREATE_TIME, UPDATE_TIME, ROW_FORMAT
+                                TABLE_COLLATION, TABLE_COMMENT, CREATE_TIME, UPDATE_TIME, ROW_FORMAT, CREATE_OPTIONS
                          FROM information_schema.TABLES WHERE TABLE_SCHEMA = @s ORDER BY TABLE_NAME
                          """, ct, p))
             {
@@ -118,6 +118,7 @@ public sealed class SchemaCache(DbSession? session)
                     Created = r[9] as DateTime?,
                     Updated = r[10] as DateTime?,
                     RowFormat = r[11] as string ?? "",
+                    CreateOptions = r[12] as string ?? "",
                 });
             }
 
@@ -175,15 +176,21 @@ public sealed class SchemaCache(DbSession? session)
 
     public async Task<List<IndexInfo>> GetIndexesAsync(string schema, string table, CancellationToken ct = default)
     {
-        var rows = await Session.QueryAsync(
-            """
-            SELECT INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, SUB_PART, INDEX_COMMENT, COLLATION
+        // IGNORED is MariaDB 10.6+; older servers and MySQL don't have the column
+        const string query = """
+            SELECT INDEX_NAME, NON_UNIQUE, INDEX_TYPE, COLUMN_NAME, SUB_PART, INDEX_COMMENT, COLLATION{0}
             FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @t ORDER BY INDEX_NAME = 'PRIMARY' DESC, INDEX_NAME, SEQ_IN_INDEX
-            """, ct, ("@s", schema), ("@t", table));
+            """;
+        List<object?[]> rows;
+        try { rows = await Session.QueryAsync(string.Format(query, ", IGNORED"), ct, ("@s", schema), ("@t", table)); }
+        catch (MySqlConnector.MySqlException e) when (e.ErrorCode == MySqlConnector.MySqlErrorCode.BadFieldError)
+        {
+            rows = await Session.QueryAsync(string.Format(query, ""), ct, ("@s", schema), ("@t", table));
+        }
         return [.. rows.GroupBy(r => (string)r[0]!)
             .Select(g => new IndexInfo(g.Key, Convert.ToInt64(g.First()[1]) == 0, g.First()[2] as string ?? "",
                 [.. g.Select(r => (r[4] is null ? (string)r[3]! : $"{r[3]}({r[4]})") + (r[6] as string == "D" ? " DESC" : ""))],
-                g.First()[5] as string ?? ""))];
+                g.First()[5] as string ?? "", g.First().Length > 7 && g.First()[7] as string == "YES"))];
     }
 
     /// <summary>

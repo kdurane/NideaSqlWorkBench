@@ -59,10 +59,10 @@
         </Setter>
     </Style>
     <Style Selector="CheckBox:unchecked:pointerover /template/ Border#BackGroundBorder">
-        <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppInputBorderHoverBrush}" />
     </Style>
     <Style Selector="CheckBox:focus-visible /template/ Border#BackGroundBorder">
-        <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppFocusBorderBrush}" />
         <Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="CheckBox:checked /template/ PathIcon#CheckMark">

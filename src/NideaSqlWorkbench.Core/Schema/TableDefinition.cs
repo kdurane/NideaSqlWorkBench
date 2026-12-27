@@ -73,6 +73,10 @@ public sealed record IndexDef
     /// <summary>Column names, each optionally with a prefix length: name or name(10).</summary>
     public IReadOnlyList<string> Columns { get; init; } = [];
     public string Comment { get; init; } = "";
+    /// <summary>USING BTREE / HASH, as the server reports it (empty: the engine's default). Not for FULLTEXT / SPATIAL.</summary>
+    public string StorageType { get; init; } = "";
+    /// <summary>MariaDB 10.6+ IGNORED: kept up to date but not used by the optimizer (not for the primary key).</summary>
+    public bool Ignored { get; init; }
 
     public string Definition()
     {
@@ -85,7 +89,10 @@ public sealed record IndexDef
             IndexKind.Spatial => $"SPATIAL KEY {SqlQuote.Identifier(Name)} ({cols})",
             _ => $"KEY {SqlQuote.Identifier(Name)} ({cols})",
         };
-        return Comment.Length > 0 ? body + " COMMENT " + SqlQuote.String(Comment) : body;
+        if (StorageType.Length > 0 && Kind is not (IndexKind.Fulltext or IndexKind.Spatial)) body += " USING " + StorageType;
+        if (Comment.Length > 0) body += " COMMENT " + SqlQuote.String(Comment);
+        if (Ignored && Kind != IndexKind.Primary) body += " IGNORED";
+        return body;
     }
 
     /// <summary>name, name(10), name DESC, name(10) DESC → quoted name with the rest as is.</summary>
@@ -145,8 +152,17 @@ public sealed record TableDef
     public string Engine { get; init; } = "InnoDB";
     public string Collation { get; init; } = "";
     public string Comment { get; init; } = "";
+    /// <summary>ROW_FORMAT set on the table (empty: the engine's default).</summary>
     public string RowFormat { get; init; } = "";
     public long? AutoIncrement { get; init; }
+    /// <summary>KEY_BLOCK_SIZE in KB (InnoDB: the page size of a COMPRESSED table); empty: not set.</summary>
+    public string KeyBlockSize { get; init; } = "";
+    /// <summary>CHECKSUM=1: a live checksum of all rows (MyISAM / Aria).</summary>
+    public bool Checksum { get; init; }
+    /// <summary>PACK_KEYS: empty (not set), 0, 1 or DEFAULT (MyISAM / Aria).</summary>
+    public string PackKeys { get; init; } = "";
+    /// <summary>DELAY_KEY_WRITE=1: index updates written when the table is closed (MyISAM / Aria).</summary>
+    public bool DelayKeyWrite { get; init; }
     public IReadOnlyList<ColumnDef> Columns { get; init; } = [];
     public IReadOnlyList<IndexDef> Indexes { get; init; } = [];
     public IReadOnlyList<ForeignKeyDef> ForeignKeys { get; init; } = [];
@@ -161,7 +177,11 @@ public sealed record TableDef
             Engine = t.Engine,
             Collation = t.Collation,
             Comment = t.Comment,
-            RowFormat = "",
+            RowFormat = CreateOption(t.CreateOptions, "row_format")?.ToUpperInvariant() ?? "",
+            KeyBlockSize = CreateOption(t.CreateOptions, "key_block_size") ?? "",
+            Checksum = CreateOption(t.CreateOptions, "checksum") == "1",
+            PackKeys = CreateOption(t.CreateOptions, "pack_keys")?.ToUpperInvariant() ?? "",
+            DelayKeyWrite = CreateOption(t.CreateOptions, "delay_key_write") == "1",
             Columns = [.. t.Columns.Select(c => new ColumnDef
             {
                 Name = c.Name,
@@ -186,6 +206,9 @@ public sealed record TableDef
                 Kind = i.IsPrimary ? IndexKind.Primary : i.Type == "FULLTEXT" ? IndexKind.Fulltext : i.Type == "SPATIAL" ? IndexKind.Spatial : i.Unique ? IndexKind.Unique : IndexKind.Index,
                 Columns = i.Columns,
                 Comment = i.Comment,
+                // the engine's default reads as empty: an index re-added later doesn't gain a USING it never had
+                StorageType = i.Type is "BTREE" or "HASH" or "RTREE" && i.Type != DefaultIndexType(t.Engine) ? i.Type : "",
+                Ignored = i.Ignored,
             })],
             ForeignKeys = [.. fks.Select(f => new ForeignKeyDef
             {
@@ -198,6 +221,21 @@ public sealed record TableDef
                 OnDelete = f.OnDelete,
             })],
         };
+
+    /// <summary>The index type an engine uses when none is named: HASH for MEMORY, BTREE for the rest.</summary>
+    public static string DefaultIndexType(string engine) =>
+        engine.Equals("MEMORY", StringComparison.OrdinalIgnoreCase) || engine.Equals("HEAP", StringComparison.OrdinalIgnoreCase) ? "HASH" : "BTREE";
+
+    /// <summary>One option's value from CREATE_OPTIONS ("row_format=DYNAMIC `page_compressed`=1 partitioned"), or null.</summary>
+    public static string? CreateOption(string createOptions, string name)
+    {
+        foreach (var part in createOptions.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = part.IndexOf('=');
+            if (eq > 0 && part[..eq].Trim('`').Equals(name, StringComparison.OrdinalIgnoreCase)) return part[(eq + 1)..].Trim('`', '\'', '"');
+        }
+        return null;
+    }
 
     private static string OnUpdateOf(string extra)
     {
@@ -229,7 +267,12 @@ public static class DdlGenerator
         var sb = new StringBuilder();
         if (t.Engine.Length > 0 && t.Engine != old?.Engine) sb.Append(" ENGINE=").Append(t.Engine);
         if (t.Collation.Length > 0 && t.Collation != old?.Collation) sb.Append(" COLLATE=").Append(t.Collation);
-        if (t.RowFormat.Length > 0 && t.RowFormat != old?.RowFormat) sb.Append(" ROW_FORMAT=").Append(t.RowFormat);
+        // a new table names only what's set; an ALTER also puts back an option that was cleared (DEFAULT / 0)
+        if (t.RowFormat != (old?.RowFormat ?? "")) sb.Append(" ROW_FORMAT=").Append(t.RowFormat.Length > 0 ? t.RowFormat : "DEFAULT");
+        if (t.KeyBlockSize != (old?.KeyBlockSize ?? "")) sb.Append(" KEY_BLOCK_SIZE=").Append(t.KeyBlockSize.Length > 0 ? t.KeyBlockSize : "0");
+        if (t.Checksum != (old?.Checksum ?? false)) sb.Append(" CHECKSUM=").Append(t.Checksum ? 1 : 0);
+        if (t.PackKeys != (old?.PackKeys ?? "")) sb.Append(" PACK_KEYS=").Append(t.PackKeys.Length > 0 ? t.PackKeys : "DEFAULT");
+        if (t.DelayKeyWrite != (old?.DelayKeyWrite ?? false)) sb.Append(" DELAY_KEY_WRITE=").Append(t.DelayKeyWrite ? 1 : 0);
         if (t.AutoIncrement is { } ai && ai != old?.AutoIncrement) sb.Append(" AUTO_INCREMENT=").Append(ai);
         if (t.Comment != (old?.Comment ?? "")) sb.Append(" COMMENT=").Append(SqlQuote.String(t.Comment));
         return sb.ToString();
@@ -266,8 +309,10 @@ public static class DdlGenerator
         var newIdx = now.Indexes.Where(i => i.Columns.Count > 0).ToList();
         // the server renames a column in its indexes as part of CHANGE COLUMN: compare against the renamed form
         var oldIdx = old.Indexes.Select(i => i.WithRenames(Renames(now))).ToList();
+        // an index that only changed IGNORED is switched in place (ALTER INDEX, no rebuild of a big table's index)
+        var flipped = newIdx.Where(n => oldIdx.Any(o => SameIndex(o with { Ignored = n.Ignored }, n) && o.Ignored != n.Ignored)).ToList();
         foreach (var i in oldIdx)
-            if (!newIdx.Any(n => SameIndex(n, i)))
+            if (!newIdx.Any(n => SameIndex(n, i)) && !flipped.Any(f => SameIndex(f with { Ignored = i.Ignored }, i)))
                 parts.Add(i.Kind == IndexKind.Primary ? "DROP PRIMARY KEY" : $"DROP INDEX {SqlQuote.Identifier(i.Name)}");
 
         // columns
@@ -304,7 +349,9 @@ public static class DdlGenerator
         }
 
         foreach (var i in newIdx)
-            if (!oldIdx.Any(o => SameIndex(o, i)))
+            if (flipped.Contains(i))
+                parts.Add($"ALTER INDEX {SqlQuote.Identifier(i.Name)} {(i.Ignored ? "IGNORED" : "NOT IGNORED")}");
+            else if (!oldIdx.Any(o => SameIndex(o, i)))
                 parts.Add("ADD " + i.Definition());
         foreach (var f in newFks)
             if (!old.ForeignKeys.Any(o => SameForeignKey(o, f)))
@@ -340,6 +387,7 @@ public static class DdlGenerator
         a.Columns.SequenceEqual(b.Columns, StringComparer.OrdinalIgnoreCase) && a.RefColumns.SequenceEqual(b.RefColumns, StringComparer.OrdinalIgnoreCase);
 
     private static bool SameIndex(IndexDef a, IndexDef b) =>
-        a.Kind == b.Kind && a.Comment == b.Comment && a.Columns.SequenceEqual(b.Columns, StringComparer.OrdinalIgnoreCase) &&
+        a.Kind == b.Kind && a.Comment == b.Comment && a.Ignored == b.Ignored &&
+        a.StorageType.Equals(b.StorageType, StringComparison.OrdinalIgnoreCase) && a.Columns.SequenceEqual(b.Columns, StringComparer.OrdinalIgnoreCase) &&
         (a.Kind == IndexKind.Primary || a.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase));
 }

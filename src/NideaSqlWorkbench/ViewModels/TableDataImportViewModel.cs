@@ -205,9 +205,7 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
         Status = "Reading the file…";
         try
         {
-            var options = new TabularOptions { Delimiter = Delimiters[DelimiterIndex], HasHeader = HasHeader, Sheet = Sheet };
-            var emptyAsNull = EmptyAsNull;
-            var nullMarkers = new HashSet<string>(TableImportOptions.DefaultNullMarkers, StringComparer.Ordinal);
+            var options = new TabularOptions { Delimiter = Delimiters[DelimiterIndex], HasHeader = HasHeader, Sheet = Sheet, EmptyAsNull = EmptyAsNull };
             var (reader, preview, guesses) = await Task.Run(() =>
             {
                 var r = TabularReader.Open(path, options);
@@ -217,12 +215,12 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
                 foreach (var row in r.ReadRows())
                 {
                     if (rows.Count < PreviewRows) rows.Add(row);
-                    // the same NULL rules as the import
+                    // the reader has applied the NULL rules (what goes in as NULL is null here, as in the import)
                     for (var i = 0; i < g.Length; i++)
                     {
                         var v = row[i];
-                        if (v is null || nullMarkers.Contains(v)) g[i].Add(null);
-                        else if (v.Length == 0 && !emptyAsNull) g[i].AddEmptyText();
+                        if (v is null) g[i].Add(null);
+                        else if (v.Length == 0) g[i].AddEmptyText();
                         else g[i].Add(v);
                     }
                     if (++scanned >= GuessRows) break;
@@ -396,7 +394,6 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
             DropExisting = CreateNew && DropExisting,
             DeleteExistingRows = !CreateNew && DeleteExistingRows,
             Columns = [.. mapped.Select(c => new ImportMapping(c.Source, c.Target!.Trim()))],
-            EmptyAsNull = EmptyAsNull,
             Strict = Strict,
             Duplicates = (DuplicateHandling)DuplicatesIndex,
         };
