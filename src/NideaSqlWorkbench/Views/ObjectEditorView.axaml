@@ -9,47 +9,115 @@
     Background="{DynamicResource AppPanelBackgroundBrush}">
     <DockPanel>
         <!--  Icon, the name read from the DDL, and a note (as Workbench's object editors)  -->
-        <Grid Margin="14,10,14,6" ColumnDefinitions="Auto,Auto,*,Auto" DockPanel.Dock="Top">
+        <Grid
+            Margin="14,10,14,6"
+            ColumnDefinitions="Auto,Auto,*,Auto"
+            DockPanel.Dock="Top">
             <PathIcon
-                Width="36"
-                Height="36"
+                Width="28"
+                Height="28"
                 Margin="0,0,14,0"
                 Data="{Binding IconKey, Converter={x:Static v:ResourceKeyConverter.Instance}}"
                 Foreground="{Binding IconBrushKey, Converter={x:Static v:ResourceKeyConverter.Instance}}" />
-            <TextBlock Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center" Text="Name:" />
-            <TextBox Grid.Column="2" MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center" Classes="compact" IsReadOnly="True" Text="{Binding ParsedName}" />
-            <TextBlock Grid.Column="3" MaxWidth="320" Margin="20,0,0,0" VerticalAlignment="Center" Classes="muted" FontSize="12" Text="{Binding NameNote}" TextWrapping="Wrap" />
+            <TextBlock
+                Grid.Column="1"
+                Margin="0,0,10,0"
+                VerticalAlignment="Center"
+                Text="Name:" />
+            <SelectableTextBlock
+                Grid.Column="2"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                FontWeight="DemiBold"
+                Text="{Binding ParsedName}" />
+            <TextBlock
+                Grid.Column="3"
+                MaxWidth="320"
+                Margin="20,0,0,0"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                Classes="muted"
+                FontSize="12"
+                Text="{Binding NameNote}"
+                TextWrapping="Wrap" />
         </Grid>
 
-        <Border Padding="10,6" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" DockPanel.Dock="Bottom">
+        <Border
+            Padding="10,6"
+            BorderBrush="{DynamicResource AppBorderBrush}"
+            BorderThickness="0,1,0,0"
+            DockPanel.Dock="Bottom">
             <Grid ColumnDefinitions="*,Auto">
-                <SelectableTextBlock VerticalAlignment="Center" Classes="error" Text="{Binding Error}" TextWrapping="Wrap" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <ProgressBar Width="60" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
-                    <Button Classes="dialog" Command="{Binding RevertCommand}" Content="Revert" />
-                    <Button Classes="dialog accent" Command="{Binding ApplyCommand}" Content="Apply" IsEnabled="{Binding !IsBusy}" />
+                <SelectableTextBlock
+                    VerticalAlignment="Center"
+                    Classes="error"
+                    Text="{Binding Error}"
+                    TextWrapping="Wrap" />
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <ProgressBar
+                        Width="60"
+                        IsIndeterminate="True"
+                        IsVisible="{Binding IsBusy}" />
+                    <Button
+                        Classes="dialog"
+                        Command="{Binding RevertCommand}"
+                        Content="Revert" />
+                    <Button
+                        Classes="dialog accent"
+                        Command="{Binding ApplyCommand}"
+                        Content="Apply"
+                        IsEnabled="{Binding !IsBusy}" />
                 </StackPanel>
             </Grid>
         </Border>
 
         <Grid Margin="14,0,14,8" ColumnDefinitions="Auto,*">
-            <TextBlock Margin="0,6,10,0" VerticalAlignment="Top" Text="DDL:" />
+            <TextBlock
+                Margin="0,6,10,0"
+                VerticalAlignment="Top"
+                Text="DDL:" />
             <DockPanel Grid.Column="1">
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="1" Margin="0,0,0,4">
-                    <Button Classes="tool" Command="{Binding LoadFromFileCommand}" ToolTip.Tip="Load the DDL from a file">
+                <StackPanel
+                    Margin="0,0,0,4"
+                    DockPanel.Dock="Top"
+                    Orientation="Horizontal"
+                    Spacing="1">
+                    <Button
+                        Classes="tool"
+                        Command="{Binding LoadFromFileCommand}"
+                        ToolTip.Tip="Load the DDL from a file">
                         <PathIcon Data="{StaticResource Icon.Open}" />
                     </Button>
-                    <Button Classes="tool" Command="{Binding SaveToFileCommand}" ToolTip.Tip="Save the DDL to a file">
+                    <Button
+                        Classes="tool"
+                        Command="{Binding SaveToFileCommand}"
+                        ToolTip.Tip="Save the DDL to a file">
                         <PathIcon Data="{StaticResource Icon.Save}" />
                     </Button>
-                    <Separator Width="1" Height="18" Margin="4,0" Background="{DynamicResource AppBorderBrush}" />
-                    <Button Classes="tool" Command="{Binding BeautifyCommand}" ToolTip.Tip="Beautify / reformat">
+                    <Separator
+                        Width="1"
+                        Height="18"
+                        Margin="4,0"
+                        Background="{DynamicResource AppBorderBrush}" />
+                    <Button
+                        Classes="tool"
+                        Command="{Binding BeautifyCommand}"
+                        ToolTip.Tip="Beautify / reformat">
                         <PathIcon Data="{StaticResource Icon.Beautify}" />
                     </Button>
-                    <Button Classes="tool" Click="OnFind" ToolTip.Tip="Find and replace (Ctrl+F)">
+                    <Button
+                        Classes="tool"
+                        Click="OnFind"
+                        ToolTip.Tip="Find and replace (Ctrl+F)">
                         <PathIcon Data="{StaticResource Icon.Find}" />
                     </Button>
-                    <ToggleButton Classes="tool" IsChecked="{Binding WordWrap}" ToolTip.Tip="Wrap long lines">
+                    <ToggleButton
+                        Classes="tool"
+                        IsChecked="{Binding WordWrap}"
+                        ToolTip.Tip="Wrap long lines">
                         <PathIcon Data="{StaticResource Icon.Wrap}" />
                     </ToggleButton>
                 </StackPanel>
