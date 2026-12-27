@@ -206,6 +206,9 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
 
     // ---------------------------------------------------------------- running
 
+    /// <summary>How this session reads '\' in strings (off under NO_BACKSLASH_ESCAPES), so statements split where the server would.</summary>
+    private bool BackslashEscapes => !(_session?.NoBackslashEscapes ?? _connection.Profile.SqlMode.Contains("NO_BACKSLASH_ESCAPES", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Runs the selection, or the whole script if nothing is selected (Ctrl+Shift+Enter).</summary>
     [RelayCommand]
     private Task ExecuteAll()
@@ -217,7 +220,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             offset = v.SelectionStart;
             text = text.Substring(v.SelectionStart, v.SelectionLength);
         }
-        var statements = SqlScript.Split(text).Select(s => s with { Start = s.Start + offset, End = s.End + offset }).ToList();
+        var statements = SqlScript.Split(text, BackslashEscapes).Select(s => s with { Start = s.Start + offset, End = s.End + offset }).ToList();
         return RunAsync(statements);
     }
 
@@ -227,7 +230,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         if (View is { SelectionLength: > 0 }) return ExecuteAll();
         var caret = View?.CaretOffset ?? 0;
-        var statement = SqlScript.StatementAt(Document.Text, caret);
+        var statement = SqlScript.StatementAt(Document.Text, caret, BackslashEscapes);
         if (statement is null) return Task.CompletedTask;
         View?.Select(statement.Start, statement.End - statement.Start);
         return RunAsync([statement]);
@@ -240,7 +243,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         var caret = View?.CaretOffset ?? 0;
         var statement = View is { SelectionLength: > 0 } v
             ? new SqlStatement(Document.Text.Substring(v.SelectionStart, v.SelectionLength).Trim().TrimEnd(';'), v.SelectionStart, v.SelectionStart + v.SelectionLength, 1)
-            : SqlScript.StatementAt(Document.Text, caret);
+            : SqlScript.StatementAt(Document.Text, caret, BackslashEscapes);
         if (statement is null) return;
         if (await SessionAsync() is not { } session) return;
         var json = await session.QueryTableAsync("EXPLAIN FORMAT=JSON " + statement.Text);
@@ -258,7 +261,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     public async Task RunTextAsync(string sql)
     {
         _shell.Activate(this);
-        await RunAsync([.. SqlScript.Split(sql).Select(s => s with { Start = -1, End = -1 })]);
+        await RunAsync([.. SqlScript.Split(sql, BackslashEscapes).Select(s => s with { Start = -1, End = -1 })]);
     }
 
     [RelayCommand]
@@ -469,11 +472,17 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         var changes = result.Data.GenerateChanges();
         if (changes.Count == 0 || await SessionAsync() is not { } session) return;
         var script = string.Join(";\n", changes.Select(c => c.Sql)) + ";";
-        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", "Review the statements that will save your changes:", "Apply", script))
+        // MyISAM, Aria, MEMORY...: a ROLLBACK doesn't undo what already ran there, so a failure part way leaves part saved
+        var engine = await NonTransactionalEngineAsync(session, result.Data.Schema, result.Data.Table!);
+        var prompt = engine is null
+            ? "Review the statements that will save your changes:"
+            : $"Review the statements that will save your changes.\n{result.Data.Table} uses {engine}, which can't roll back: if a statement fails, the ones before it stay saved.";
+        if (!await _shell.Dialogs.ConfirmAsync("Apply SQL Script to Database", prompt, "Apply", script))
             return;
         var saved = result.Data.Rows.Where(r => r.Inserted || r.IsModified).ToList();
         var insertIds = new List<long>();
         var inUserTransaction = false;
+        var ran = 0;   // statements that succeeded (what stays saved on a non-transactional table)
         var entry = _shell.Output.Add(_connection.Name, $"Apply changes to {result.Data.Table}", "Running…", OutputStatus.Running);
         try
         {
@@ -507,6 +516,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
                                 throw new InvalidOperationException($"The row wasn't found (changed or deleted since it was read?):\n{change.Sql}");
                         }
                         if (change.IsInsert) insertIds.Add(cmd.LastInsertedId);
+                        ran++;
                     }
                     await Exec(inUserTransaction ? "RELEASE SAVEPOINT nidea_apply" : "COMMIT");
                 }
@@ -528,13 +538,26 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         {
             entry.Status = OutputStatus.Error;
             entry.Message = e.Message;
-            await _shell.Dialogs.ShowErrorAsync("Apply failed", $"Nothing was saved (the changes were rolled back).\n\n{ServerErrors.Describe(e)}");
+            var what = engine is null || ran == 0
+                ? "Nothing was saved (the changes were rolled back)."
+                : $"{ran} of {changes.Count} statement(s) ran before the error and stay saved: {engine} can't roll back. " +
+                  "Re-run the query to see the table as it is now before applying again.";
+            await _shell.Dialogs.ShowErrorAsync("Apply failed", $"{what}\n\n{ServerErrors.Describe(e)}");
             return;
         }
 
         // show what the server stored (defaults, timestamps, rounding); the save itself already succeeded
         try { await session.WithConnectionAsync(async conn => { await result.Data.RefreshRowsAsync(conn, saved); return 0; }); }
         catch (Exception e) { _shell.Output.Add(_connection.Name, $"Re-read saved rows of {result.Data.Table}", e.Message, OutputStatus.Warning); }
+    }
+
+    /// <summary>The table's engine if it can't roll back (MyISAM, Aria, MEMORY...), null if it can or that's unknown.</summary>
+    private static async Task<string?> NonTransactionalEngineAsync(DbSession session, string schema, string table)
+    {
+        var q = await session.QueryTableAsync(
+            "SELECT t.ENGINE FROM information_schema.TABLES t JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE " +
+            $"WHERE t.TABLE_SCHEMA = {SqlQuote.String(schema)} AND t.TABLE_NAME = {SqlQuote.String(table)} AND e.TRANSACTIONS <> 'YES'");
+        return q.Error is null && q.Rows.Count > 0 ? q.Rows[0][0] as string : null;
     }
 
     [RelayCommand]

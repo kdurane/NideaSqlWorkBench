@@ -25,12 +25,14 @@ public sealed record SqlStatement(string Text, int Start, int End, int Line)
 /// and comments. "DELIMITER x" lines are a client command, as in the mysql client: they change the delimiter and aren't
 /// statements. One pass, line by line, so it also streams (<see cref="ReadStatements"/>) for restoring big dump files.
 /// </summary>
+/// <c>backslashEscapes</c> false is for a session with NO_BACKSLASH_ESCAPES, where '\' is an ordinary character in
+/// strings ('C:\' is a whole string): read the default way, the string would run on and swallow the next statements.
 public static class SqlScript
 {
-    public static List<SqlStatement> Split(string script)
+    public static List<SqlStatement> Split(string script, bool backslashEscapes = true)
     {
         var result = new List<SqlStatement>();
-        var splitter = new Splitter(result.Add);
+        var splitter = new Splitter(result.Add, backslashEscapes);
         var pos = 0;
         while (pos < script.Length)
         {
@@ -44,10 +46,10 @@ public static class SqlScript
     }
 
     /// <summary>Streams statements from a reader (offsets count characters read).</summary>
-    public static IEnumerable<SqlStatement> ReadStatements(TextReader reader)
+    public static IEnumerable<SqlStatement> ReadStatements(TextReader reader, bool backslashEscapes = true)
     {
         var pending = new Queue<SqlStatement>();
-        var splitter = new Splitter(pending.Enqueue);
+        var splitter = new Splitter(pending.Enqueue, backslashEscapes);
         var pos = 0;
         var line = new StringBuilder();
         while (true)
@@ -70,10 +72,10 @@ public static class SqlScript
     }
 
     /// <summary>The statement the caret is in, or the one just before it when it's between statements.</summary>
-    public static SqlStatement? StatementAt(string script, int offset)
+    public static SqlStatement? StatementAt(string script, int offset, bool backslashEscapes = true)
     {
         SqlStatement? before = null;
-        foreach (var s in Split(script))
+        foreach (var s in Split(script, backslashEscapes))
         {
             if (offset >= s.Start && offset <= s.End + 1) return s;   // +1: just after the ';'
             if (s.Start > offset) return before ?? s;
@@ -82,7 +84,7 @@ public static class SqlScript
         return before;
     }
 
-    private sealed class Splitter(Action<SqlStatement> emit)
+    private sealed class Splitter(Action<SqlStatement> emit, bool backslashEscapes)
     {
         private enum State { Normal, Single, Double, Backtick, BlockComment }
 
@@ -111,7 +113,7 @@ public static class SqlScript
                 switch (_state)
                 {
                     case State.Single or State.Double:
-                        if (c == '\\') { i++; continue; }
+                        if (c == '\\' && backslashEscapes) { i++; continue; }
                         if (c == (_state == State.Single ? '\'' : '"'))
                         {
                             if (i + 1 < line.Length && line[i + 1] == c) { i++; continue; }

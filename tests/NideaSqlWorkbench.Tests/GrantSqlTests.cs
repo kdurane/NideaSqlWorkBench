@@ -22,7 +22,7 @@ public class GrantSqlTests
     public void GranteeKeepsQuotesAsTheServerShowsThem()
     {
         Assert.Equal("'o'ne'@'%'", GrantSql.Grantee("o'ne", "%"));
-        Assert.Equal("'o\\'ne'@'%'", GrantSql.Account("o'ne", "%"));
+        Assert.Equal("'o''ne'@'%'", GrantSql.Account("o'ne", "%"));
     }
 
     [Fact]

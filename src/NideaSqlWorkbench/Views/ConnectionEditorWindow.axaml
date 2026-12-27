@@ -61,11 +61,14 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Advanced">
-                <Grid Margin="4,12" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Classes="form">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" Classes="form">
                     <TextBlock Text="Connect timeout (s)" />
                     <NumericUpDown Grid.Column="1" Width="120" HorizontalAlignment="Left" FormatString="0" Minimum="1" Value="{Binding Timeout}" />
                     <TextBlock Grid.Row="1" Text="SQL_MODE" />
                     <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SqlMode}" PlaceholderText="(server default)" />
+                    <CheckBox Grid.Row="2" Grid.Column="1" Content="Allow LOAD DATA LOCAL INFILE"
+                              ToolTip.Tip="Lets this server read files from this computer when asked to. Only for servers you trust: a compromised server could ask for any file you can read."
+                              IsChecked="{Binding AllowLocalInfile}" />
                 </Grid>
             </TabItem>
             <TabItem Header="SSH">

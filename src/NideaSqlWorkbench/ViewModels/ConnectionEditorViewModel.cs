@@ -30,6 +30,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         SavePassword = profile.SavePassword;
         Timeout = profile.ConnectTimeoutSeconds;
         SqlMode = profile.SqlMode;
+        AllowLocalInfile = profile.AllowLocalInfile;
         Notes = profile.Notes;
         UseSsh = profile.UseSsh;
         SshHost = profile.SshHost;
@@ -85,6 +86,9 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string SqlMode { get; set; }
+
+    [ObservableProperty]
+    public partial bool AllowLocalInfile { get; set; }
 
     [ObservableProperty]
     public partial string Notes { get; set; }
@@ -149,6 +153,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         p.SavePassword = SavePassword;
         p.ConnectTimeoutSeconds = Math.Max(1, Timeout);
         p.SqlMode = SqlMode.Trim();
+        p.AllowLocalInfile = AllowLocalInfile;
         p.Notes = Notes;
         p.UseSsh = UseSsh;
         p.SshHost = SshHost.Trim();

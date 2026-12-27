@@ -254,7 +254,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                 object? v;
                 try { v = r.IsDBNull(i) ? null : r.GetValue(i); }
                 catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { v = r.GetString(i); }
-                sb.Append(SqlQuote.Literal(v));
+                sb.Append(SqlQuote.DumpLiteral(v));
             }
             sb.Append(')');
             rows++;

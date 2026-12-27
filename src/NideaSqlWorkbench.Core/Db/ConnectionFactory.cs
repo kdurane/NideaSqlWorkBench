@@ -21,7 +21,7 @@ public static class ConnectionFactory
             AllowZeroDateTime = true,           // show 0000-00-00 as it is
             TreatTinyAsBoolean = false,         // show tinyint(1) as 0/1, like the server does
             GuidFormat = MySqlGuidFormat.None,  // char(36)/binary(16) stay text/bytes
-            AllowLoadLocalInfile = true,
+            AllowLoadLocalInfile = p.AllowLocalInfile,   // off unless the profile asks: the server could read any of our files
             UseAffectedRows = true,             // "rows affected" like the mysql client, not "rows matched"
             Pooling = false,
             InteractiveSession = true,

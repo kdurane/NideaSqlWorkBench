@@ -60,12 +60,23 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
             var rows = await InsertAsync(conn, reader, o, scratch ?? final, progress, ct);
             if (scratch is not null)
             {
-                // the old table goes only now; FK checks off so tables referencing it by name pick up the new one
+                // the old table goes only now; FK checks off so tables referencing it by name pick up the new one.
+                // Not an atomic "RENAME final TO old, scratch TO final": InnoDB moves child FKs along with the
+                // renamed table, so they'd end up pointing at the dropped old one.
                 await Exec(conn, "SET SESSION foreign_key_checks = 0", ct);
                 if (o.DropExisting) await Exec(conn, $"DROP TABLE IF EXISTS {final}", ct);
-                await Exec(conn, $"RENAME TABLE {scratch} TO {final}", ct);
-                await Exec(conn, "SET SESSION foreign_key_checks = 1", ct);
+                // from here the scratch table holds the only copy of the data: never drop it on failure
+                var kept = scratch;
+                if (o.DropExisting) scratch = null;
+                try { await Exec(conn, $"RENAME TABLE {kept} TO {final}", CancellationToken.None); }
+                catch (MySqlException e) when (o.DropExisting)
+                {
+                    throw new InvalidOperationException(
+                        $"The old table was dropped but renaming the imported data into place failed: {e.Message}. " +
+                        $"The imported rows are kept in {kept}; rename it to {final} to finish.", e);
+                }
                 scratch = null;
+                await Exec(conn, "SET SESSION foreign_key_checks = 1", ct);
             }
             return rows;
         }
@@ -125,7 +136,7 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
                 var v = src < row.Length ? row[src] : null;
                 // the reader has turned the file's NULLs (JSON null, unquoted CSV NULL, empty cells...) into null
                 if (v is null) sb.Append("NULL");
-                else sb.Append(SqlQuote.String(v));
+                else sb.Append(SqlQuote.Literal(v));
             }
             sb.Append(')');
             rows++;

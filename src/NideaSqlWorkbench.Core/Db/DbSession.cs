@@ -34,6 +34,8 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
     public bool IsOpen => _connection?.State == ConnectionState.Open;
     public bool IsBusy => _gate.CurrentCount == 0;
     public bool IsMariaDb => Info.IsMariaDb;
+    /// <summary>The session's sql_mode has NO_BACKSLASH_ESCAPES (as of connecting or the last script): '\' is then an ordinary character in strings.</summary>
+    public bool NoBackslashEscapes { get; private set; }
 
     /// <summary>The schema changed (USE, or the default schema set from the navigator).</summary>
     public event Action<string?>? SchemaChanged;
@@ -100,8 +102,15 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
 
     private async Task RefreshSchemaAsync(CancellationToken ct)
     {
-        await using var cmd = new MySqlCommand("SELECT DATABASE()", Conn);
-        var db = await cmd.ExecuteScalarAsync(ct) as string;
+        // the sql_mode too: a script may have SET it, and NO_BACKSLASH_ESCAPES changes where its strings end
+        string? db;
+        await using (var cmd = new MySqlCommand("SELECT DATABASE(), @@SESSION.sql_mode", Conn))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            await r.ReadAsync(ct);
+            db = r.IsDBNull(0) ? null : r.GetString(0);
+            NoBackslashEscapes = !r.IsDBNull(1) && r.GetString(1).Contains("NO_BACKSLASH_ESCAPES", StringComparison.OrdinalIgnoreCase);
+        }
         if (db != CurrentSchema)
         {
             CurrentSchema = db;

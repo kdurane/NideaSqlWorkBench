@@ -20,7 +20,35 @@ public static class SqlQuote
         return plain ? name : Identifier(name);
     }
 
+    /// <summary>
+    /// A string literal that can't be broken out of whatever the session's sql_mode: a quote is doubled (''), never
+    /// \', which under NO_BACKSLASH_ESCAPES ends the string and lets the rest of the value run as SQL. Newlines are
+    /// written as they are. Only a backslash or NUL still needs escaping (and so still reads differently under
+    /// NO_BACKSLASH_ESCAPES); <see cref="Literal"/> writes such values as hex instead, which reads the same everywhere.
+    /// </summary>
     public static string String(string value)
+    {
+        var sb = new StringBuilder(value.Length + 2);
+        sb.Append('\'');
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '\'': sb.Append("''"); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\0': sb.Append("\\0"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        sb.Append('\'');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// A string as a dump writes it (mysqldump's escapes: one line per row). Only for files that set their own
+    /// sql_mode first, as a dump's header does: under NO_BACKSLASH_ESCAPES these escapes don't hold.
+    /// </summary>
+    public static string DumpString(string value)
     {
         var sb = new StringBuilder(value.Length + 2);
         sb.Append('\'');
@@ -41,13 +69,25 @@ public static class SqlQuote
         return sb.ToString();
     }
 
-    /// <summary>A value as a SQL literal (as a dump writes it).</summary>
-    public static string Literal(object? value) => value switch
+    /// <summary>
+    /// A value as a SQL literal that means the same whatever the session's sql_mode (grid edits, imports, exported
+    /// INSERTs): a string with a backslash or NUL in it is written as utf8mb4 hex, the rest as <see cref="String"/>.
+    /// </summary>
+    public static string Literal(object? value) => LiteralCore(value, StringOrHex);
+
+    private static string StringOrHex(string s) => s.AsSpan().IndexOfAny('\\', '\0') >= 0
+        ? "_utf8mb4 0x" + Convert.ToHexString(Encoding.UTF8.GetBytes(s))
+        : String(s);
+
+    /// <summary>A value as a dump writes it (see <see cref="DumpString"/>).</summary>
+    public static string DumpLiteral(object? value) => LiteralCore(value, DumpString);
+
+    private static string LiteralCore(object? value, Func<string, string> str) => value switch
     {
         null or DBNull => "NULL",
         bool b => b ? "1" : "0",
         byte[] bytes => bytes.Length == 0 ? "''" : "0x" + Convert.ToHexString(bytes),
-        string s => String(s),
+        string s => str(s),
         DateTime d => "'" + FormatDateTime(d) + "'",
         DateTimeOffset d => "'" + FormatDateTime(d.UtcDateTime) + "'",
         MySqlDateTime md => "'" + FormatDateTime(md) + "'",
@@ -59,7 +99,7 @@ public static class SqlQuote
         decimal m => m.ToString(CultureInfo.InvariantCulture),
         Guid g => "'" + g + "'",
         IFormattable f when IsInteger(value) => f.ToString(null, CultureInfo.InvariantCulture),
-        _ => String(Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""),
+        _ => str(Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""),
     };
 
     private static bool IsInteger(object v) => v is sbyte or byte or short or ushort or int or uint or long or ulong;

@@ -23,6 +23,11 @@ public sealed class ConnectionProfile
     public bool SavePassword { get; set; } = true;
     public int ConnectTimeoutSeconds { get; set; } = 15;
     public string SqlMode { get; set; } = "";
+    /// <summary>
+    /// Let the server read client files (LOAD DATA LOCAL INFILE). Off by default: with it on, the server, or anyone who
+    /// controls it, can ask for any file this user can read, in reply to any query.
+    /// </summary>
+    public bool AllowLocalInfile { get; set; }
     public string Notes { get; set; } = "";
     public DateTime? LastConnected { get; set; }
     public string LastServerVersion { get; set; } = "";
