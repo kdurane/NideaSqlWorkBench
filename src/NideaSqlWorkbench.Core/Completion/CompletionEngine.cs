@@ -10,7 +10,7 @@ public sealed class CompletionOptions
 }
 
 /// <summary>
-/// Suggestions for the caret in a SQL editor: keywords, schemas, tables, columns of the tables in the statement (by
+/// Suggestions for the caret in an SQL editor: keywords, schemas, tables, columns of the tables in the statement (by
 /// name or alias), functions, procedures, types, engines, variables — chosen by <see cref="SqlContextAnalyzer"/>.
 /// Schema details come from the connection's <see cref="SchemaCache"/> (loaded on first need).
 /// </summary>
@@ -179,14 +179,14 @@ public sealed class CompletionEngine(SchemaCache? cache, CompletionOptions? opti
         var counts = tables.SelectMany(t => t.Info.Columns).GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         foreach (var (r, info) in tables)
-        foreach (var c in info.Columns)
-        {
-            // a name in more than one table is offered qualified, so it inserts unambiguously
-            var ambiguous = counts[c.Name] > 1;
-            var label = ambiguous ? $"{r.VisibleName}.{c.Name}" : c.Name;
-            var insert = ambiguous ? $"{SqlQuote.IdentifierIfNeeded(r.VisibleName)}.{SqlQuote.IdentifierIfNeeded(c.Name)}" : SqlQuote.IdentifierIfNeeded(c.Name);
-            items.Add(new CompletionItem(label, CompletionKind.Column, insert, $"{c.ColumnType} · {info.Name}", priority));
-        }
+            foreach (var c in info.Columns)
+            {
+                // a name in more than one table is offered qualified, so it inserts unambiguously
+                var ambiguous = counts[c.Name] > 1;
+                var label = ambiguous ? $"{r.VisibleName}.{c.Name}" : c.Name;
+                var insert = ambiguous ? $"{SqlQuote.IdentifierIfNeeded(r.VisibleName)}.{SqlQuote.IdentifierIfNeeded(c.Name)}" : SqlQuote.IdentifierIfNeeded(c.Name);
+                items.Add(new CompletionItem(label, CompletionKind.Column, insert, $"{c.ColumnType} · {info.Name}", priority));
+            }
     }
 
     private async Task AddQualifiedAsync(List<CompletionItem> items, SqlContextAnalyzer a, string? currentSchema, CancellationToken ct)

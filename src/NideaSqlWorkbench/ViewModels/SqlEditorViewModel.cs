@@ -25,7 +25,7 @@ public interface ISqlEditorView
 }
 
 /// <summary>
-/// A SQL editor tab: the script, its own connection session (so a long query here doesn't hold up other tabs),
+/// An SQL editor tab: the script, its own connection session (so a long query here doesn't hold up other tabs),
 /// running all / the current statement / the selection, stop, explain, transactions, and the result tabs below.
 /// </summary>
 public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
@@ -175,8 +175,13 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         {
             _session = await _connection.CreateSessionAsync(schema);
             _session.SchemaChanged += s => Dispatcher.UIThread.Post(() => CurrentSchema = s);
-            _session.Reconnected += () => Dispatcher.UIThread.Post(() => _shell.Output.Add(_connection.Name, "Reconnect",
-                "The connection was lost and opened again: session variables, temporary tables and any open transaction are gone.", OutputStatus.Warning));
+            // a dropped connection reconnects by itself; only worth saying when something set up here went with it
+            _session.Reconnected += lost =>
+            {
+                if (lost)
+                    Dispatcher.UIThread.Post(() => _shell.Output.Add(_connection.Name, "Reconnect",
+                        "The connection dropped and was reopened: variables, temporary tables, locks and any open transaction from earlier statements are gone.", OutputStatus.Warning));
+            };
             CurrentSchema = _session.CurrentSchema;
             Status = $"Connected to {_connection.Name}";
             _shell.AutoSaver?.MarkDirty(_connection);

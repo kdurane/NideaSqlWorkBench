@@ -14,7 +14,7 @@
                     <Button
                         Classes="tool"
                         Command="{Binding OpenFileCommand}"
-                        ToolTip.Tip="Open a SQL script">
+                        ToolTip.Tip="Open an SQL script">
                         <PathIcon Data="{StaticResource Icon.Open}" />
                     </Button>
                     <Button

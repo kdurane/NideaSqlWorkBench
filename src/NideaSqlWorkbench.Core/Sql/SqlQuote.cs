@@ -70,7 +70,7 @@ public static class SqlQuote
     }
 
     /// <summary>
-    /// A value as a SQL literal that means the same whatever the session's sql_mode (grid edits, imports, exported
+    /// A value as an SQL literal that means the same whatever the session's sql_mode (grid edits, imports, exported
     /// INSERTs): a string with a backslash or NUL in it is written as utf8mb4 hex, the rest as <see cref="String"/>.
     /// </summary>
     public static string Literal(object? value) => LiteralCore(value, StringOrHex);

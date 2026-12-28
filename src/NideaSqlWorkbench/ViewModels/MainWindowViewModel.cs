@@ -55,7 +55,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         if (_shell.ActiveConnection is not { } c)
         {
-            await _shell.Dialogs.ShowInfoAsync("Open SQL Script", "Connect to a server first: the script opens in a SQL editor for that connection.");
+            await _shell.Dialogs.ShowInfoAsync("Open SQL Script", "Connect to a server first: the script opens in an SQL editor for that connection.");
             return;
         }
         var path = await _shell.Dialogs.PickOpenFileAsync("Open SQL Script", ("SQL scripts", ["*.sql"]), ("All files", ["*"]));
@@ -106,7 +106,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task About() =>
         await _shell.Dialogs.ShowInfoAsync("About Nidea SQL Workbench",
-            "Nidea SQL Workbench\nA SQL editor and server administration tool for MariaDB (and MySQL).\n\nBuilt with Avalonia, Dock, AvaloniaEdit and MySqlConnector.");
+            "Nidea SQL Workbench\nAn SQL editor and server administration tool for MariaDB (and MySQL).\n\nBuilt with Avalonia, Dock, AvaloniaEdit and MySqlConnector.");
 
     /// <summary>Asked when the window closes: every tab gets to object (unsaved scripts, running queries).</summary>
     public async Task<bool> ConfirmExitAsync()

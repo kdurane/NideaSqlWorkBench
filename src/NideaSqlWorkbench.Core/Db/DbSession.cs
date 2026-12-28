@@ -65,10 +65,14 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
     private long _lastUsed;   // Environment.TickCount64 when the connection last did something
 
     /// <summary>
-    /// The connection was lost and opened again (server restart, idle timeout, network). Session state is gone:
-    /// user variables, temporary tables, an open transaction.
+    /// The connection was lost and opened again (server restart, idle timeout, network). The argument says whether
+    /// something a script left in the session was lost with it (user variables, temporary tables, an open transaction,
+    /// locks); <see cref="SessionSetup"/> has already been run again.
     /// </summary>
-    public event Action? Reconnected;
+    public event Action<bool>? Reconnected;
+
+    // a script run here left something in the session that a reconnect loses (see SessionState)
+    private bool _hasState;
 
     // Called holding the gate.
     private async Task EnsureOpenAsync(CancellationToken ct)
@@ -89,7 +93,11 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
             catch (Exception e) when (e is MySqlException or IOException or System.Net.Sockets.SocketException) { }
         }
         _connection = null;
-        await OpenAsync(ct);
+        try { await OpenAsync(ct); }
+        catch (Exception e) when (wasOpen && e is MySqlException or IOException or System.Net.Sockets.SocketException or TimeoutException)
+        {
+            throw new InvalidOperationException($"The connection was lost and reconnecting failed: {e.Message}", e);
+        }
         _lastUsed = Environment.TickCount64;
         if (!string.IsNullOrEmpty(schema) && schema != CurrentSchema)
         {
@@ -97,7 +105,9 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
             await ExecuteNonQueryRawAsync("USE " + SqlQuote.Identifier(schema), ct);
             await RefreshSchemaAsync(ct);
         }
-        if (wasOpen) Reconnected?.Invoke();
+        var lost = _hasState;
+        _hasState = false;
+        if (wasOpen) Reconnected?.Invoke(lost);
     }
 
     private async Task RefreshSchemaAsync(CancellationToken ct)
@@ -152,6 +162,9 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
             {
                 if (ct.IsCancellationRequested) break;   // Stop pressed between statements: KILL QUERY found nothing to kill
                 var results = await ExecuteOneAsync(statements[i], i, rowLimit, ct);
+                if (!_hasState && results.All(r => r.Error is null)
+                    && SessionState.LeavesState(statements[i], SessionSetup.Contains("SET autocommit = 0")))
+                    _hasState = true;
                 foreach (var r in results) onResult(r);
                 if (results.Any(r => r.Error is not null) && (!continueOnError || ct.IsCancellationRequested))
                     break;

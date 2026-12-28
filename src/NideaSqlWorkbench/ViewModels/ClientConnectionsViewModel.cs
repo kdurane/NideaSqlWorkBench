@@ -9,7 +9,7 @@ namespace NideaSqlWorkbench.ViewModels;
 public sealed partial class ClientConnectionsViewModel : AdminPageViewModel
 {
     private readonly DispatcherTimer _timer;
-    private bool _busy;
+    private bool _busy, _again;   // _again: a filter changed mid-refresh, so run once more
 
     public ClientConnectionsViewModel(ServerConnection connection, Shell shell) : base(connection, shell, "Client Connections")
     {
@@ -76,22 +76,20 @@ public sealed partial class ClientConnectionsViewModel : AdminPageViewModel
     [RelayCommand]
     private async Task Refresh()
     {
-        if (_busy) return;
+        if (_busy) { _again = true; return; }
         _busy = true;
         try
         {
-            var where = new List<string>();
+            // never this panel's own query: it's always there, always running, and only because we're looking
+            var where = new List<string> { "ID <> CONNECTION_ID()" };
             if (HideSleeping) where.Add("COMMAND <> 'Sleep'");
             if (HideSystem) where.Add("USER NOT IN ('system user', 'event_scheduler') AND COMMAND <> 'Daemon'");
-            var sql = "SELECT ID AS Id, USER AS User, HOST AS Host, DB AS DB, COMMAND AS Command, TIME AS Time, STATE AS State, " +
-                      "INFO AS Info, ROUND(TIME_MS) AS `Time (ms)`, MEMORY_USED AS `Memory`, ROWS_EXAMINED AS `Rows Examined` " +
-                      "FROM information_schema.PROCESSLIST" + (where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "") + " ORDER BY ID";
-            var result = await Conn.Meta.QueryTableAsync(sql);
+            var tail = " FROM information_schema.PROCESSLIST WHERE " + string.Join(" AND ", where) + " ORDER BY ID";
+            const string columns = "SELECT ID AS Id, USER AS User, HOST AS Host, DB AS DB, COMMAND AS Command, TIME AS Time, STATE AS State, INFO AS Info";
+            var result = await Conn.Meta.QueryTableAsync(columns +
+                ", ROUND(TIME_MS) AS `Time (ms)`, MEMORY_USED AS `Memory`, EXAMINED_ROWS AS `Rows Examined`" + tail);
             if (result.Error is not null)
-            {
-                // MySQL has no TIME_MS / MEMORY_USED
-                result = await Conn.Meta.QueryTableAsync("SELECT ID AS Id, USER AS User, HOST AS Host, DB AS DB, COMMAND AS Command, TIME AS Time, STATE AS State, INFO AS Info FROM information_schema.PROCESSLIST ORDER BY ID");
-            }
+                result = await Conn.Meta.QueryTableAsync(columns + tail);   // MySQL has no TIME_MS / MEMORY_USED / EXAMINED_ROWS
             if (result.Error is not null) { Error = result.Error; return; }
             Grid = new ResultSetViewModel(result, 1, null, _ => Task.CompletedTask);
             var threads = await Conn.Meta.QueryAsync("SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Threads_running','Threads_cached','Max_used_connections','Aborted_connects')");
@@ -100,6 +98,7 @@ public sealed partial class ClientConnectionsViewModel : AdminPageViewModel
         }
         catch (Exception e) { Error = e.Message; }
         finally { _busy = false; }
+        if (_again) { _again = false; await Refresh(); }
     }
 
     [RelayCommand]

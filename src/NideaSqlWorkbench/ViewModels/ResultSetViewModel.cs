@@ -8,7 +8,7 @@ using NideaSqlWorkbench.Services;
 namespace NideaSqlWorkbench.ViewModels;
 
 /// <summary>
-/// One result tab under a SQL editor: the rows (sorted/filtered for display), edits when the result is editable,
+/// One result tab under an SQL editor: the rows (sorted/filtered for display), edits when the result is editable,
 /// and the toolbar actions (filter, add/delete row, apply, revert, export).
 /// </summary>
 public sealed partial class ResultSetViewModel : ObservableObject, IGridSource

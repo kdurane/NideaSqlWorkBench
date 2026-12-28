@@ -16,7 +16,7 @@ public sealed record SavedTab
     public bool Scratch { get; init; }
     public string? Schema { get; init; }
     public int Caret { get; init; }
-    /// <summary>An object editor tab: VIEW, PROCEDURE, FUNCTION, TRIGGER or EVENT (null for a SQL tab).</summary>
+    /// <summary>An object editor tab: VIEW, PROCEDURE, FUNCTION, TRIGGER or EVENT (null for an SQL tab).</summary>
     public string? ObjectType { get; init; }
     /// <summary>The object's name as it is on the server (Text holds the DDL being edited).</summary>
     public string? ObjectName { get; init; }

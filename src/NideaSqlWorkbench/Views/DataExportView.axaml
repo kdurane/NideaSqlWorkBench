@@ -8,7 +8,7 @@
     <DockPanel Margin="16,12">
         <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
             <TextBlock Classes="title" Text="Data Export" />
-            <TextBlock Classes="muted" Text="Tick the schemas (or open one and tick its tables), choose what to include, and export to a SQL dump. Untick a table's data box to dump only its structure." />
+            <TextBlock Classes="muted" Text="Tick the schemas (or open one and tick its tables), choose what to include, and export to an SQL dump. Untick a table's data box to dump only its structure." />
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">

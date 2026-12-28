@@ -471,7 +471,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
         else SelectedNode = node;
     }
 
-    /// <summary>The row's edit button: the table editor for tables, the CREATE OR REPLACE script in a SQL tab otherwise.</summary>
+    /// <summary>The row's edit button: the table editor for tables, the CREATE OR REPLACE script in an SQL tab otherwise.</summary>
     [RelayCommand]
     private void EditObject(NavNode? node)
     {

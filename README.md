@@ -1,6 +1,6 @@
 # Nidea SQL Workbench
 
-A SQL editor and server administration tool for MariaDB (MySQL mostly works too), in the spirit of MySQL Workbench's
+An SQL editor and server administration tool for MariaDB (MySQL mostly works too), in the spirit of MySQL Workbench's
 simple, well laid out UI — rebuilt from scratch in C# with [Avalonia](https://avaloniaui.net/) and
 [Dock](https://github.com/wieslawsoltes/Dock), so every tab can be dragged anywhere or torn off into its own window.
 No modelling: just the parts used day to day.
@@ -20,7 +20,7 @@ No modelling: just the parts used day to day.
 - **Navigator**: schemas, tables, views, routines, triggers, events, columns, indexes, foreign keys; filter; system
   schemas hidden by default; buttons on the row under the pointer (info, edit, select rows, run) and right-click
   actions (send SELECT/INSERT/UPDATE/CREATE to the editor, alter, inspect, truncate, drop…). Editing a view, routine,
-  trigger or event opens its CREATE OR REPLACE script in a SQL tab with an Apply button, laid out readably (views are
+  trigger or event opens its CREATE OR REPLACE script in an SQL tab with an Apply button, laid out readably (views are
   stored as one line by the server; one-line routine bodies get their blocks indented).
 - **Table editor** (create / alter) and **Table inspector**.
 - **Visual Explain** from `EXPLAIN FORMAT=JSON`.

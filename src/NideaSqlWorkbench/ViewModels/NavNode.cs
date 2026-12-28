@@ -207,7 +207,7 @@ public sealed partial class NavNode : ObservableObject, ITreeNode
     public bool ShowEdit => Kind is NavKind.Table or NavKind.View or NavKind.Procedure or NavKind.Function or NavKind.Trigger or NavKind.Event;
     public bool ShowInfo => Kind is NavKind.Table or NavKind.View or NavKind.Schema or NavKind.Procedure or NavKind.Function;
     public bool ShowRun => Kind is NavKind.Procedure or NavKind.Function;
-    public string EditTip => Kind == NavKind.Table ? "Alter table" : "Edit in a SQL tab";
+    public string EditTip => Kind == NavKind.Table ? "Alter table" : "Edit in an SQL tab";
 
     public bool IsObject => Kind is NavKind.Table or NavKind.View or NavKind.Procedure or NavKind.Function or NavKind.Trigger or NavKind.Event or NavKind.Sequence;
 }

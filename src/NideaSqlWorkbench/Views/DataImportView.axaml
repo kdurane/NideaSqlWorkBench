@@ -8,7 +8,7 @@
     <DockPanel Margin="16,12">
         <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
             <TextBlock Classes="title" Text="Data Import / Restore" />
-            <TextBlock Classes="muted" Text="Load a SQL dump (ours, mysqldump's or Workbench's; .sql or .sql.gz), or a dump folder with a file per table." TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Text="Load an SQL dump (ours, mysqldump's or Workbench's; .sql or .sql.gz), or a dump folder with a file per table." TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
             <ProgressBar Height="6" Maximum="100" Value="{Binding Progress}" />
