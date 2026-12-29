@@ -175,6 +175,49 @@ public class DumpTests
     }
 }
 
+public class SchemaNamedTableTests
+{
+    // as the server writes them: a table with the schema's name, and an alias with it
+    [Theory]
+    [InlineData("CREATE VIEW `s`.`v` AS select `s`.`s`.`id` AS `id`,coalesce(`s`.`s`.`n`,`s`.`o`.`m`) AS `x` from (`s`.`s` join `s`.`o` on(`s`.`o`.`id` = `s`.`s`.`id`))",
+        "CREATE VIEW `v` AS select `s`.`id` AS `id`,coalesce(`s`.`n`,`o`.`m`) AS `x` from (`s` join `o` on(`o`.`id` = `s`.`id`))")]
+    [InlineData("CREATE VIEW `s`.`v` AS select `s`.`id` AS `id`,coalesce(`s`.`m`,`s`.`f`(1)) AS `q` from (`s`.`o` `s` join `s`.`s` `b` on(`b`.`id` = `s`.`id`))",
+        "CREATE VIEW `v` AS select `s`.`id` AS `id`,coalesce(`s`.`m`,`f`(1)) AS `q` from (`o` `s` join `s` `b` on(`b`.`id` = `s`.`id`))")]
+    public void StripSchema_KeepsTheTablesOwnName(string sql, string expected) =>
+        Assert.Equal(expected, NideaSqlWorkbench.Core.Sql.SqlNames.StripSchema(sql, "s"));
+}
+
+public class InPlaceColumnTests
+{
+    private static TableDef T(string collation, params ColumnDef[] cols) => new() { Schema = "s", Name = "t", Collation = collation, Columns = cols };
+    private static ColumnDef C(string name, string type, string check = "") => new() { Name = name, OriginalName = name, Type = type, Check = check };
+
+    [Fact]
+    public void RenameFollowsIntoCheckAndGenerated()
+    {
+        var a = C("a", "int", "`a` > 0 and '`a`' <> ''");
+        var g = C("g", "int") with { GeneratedExpression = "`a` + `b`" };
+        var old = T("", a, C("b", "int"), g);
+        var sql = DdlGenerator.AlterTable(old, old with { Columns = [a with { Name = "x" }, C("b", "int"), g with { Comment = "c" }] });
+        Assert.Contains("CHANGE COLUMN `a` `x` int NULL CHECK (`x` > 0 and '`a`' <> '')", sql);
+        Assert.Contains("AS (`x` + `b`) VIRTUAL", sql);
+    }
+
+    [Fact]
+    public void NewTableCollationLeavesEditedColumnsAlone()
+    {
+        var old = T("utf8mb4_general_ci", C("a", "varchar(20)"), C("n", "int"));
+        var sql = DdlGenerator.AlterTable(old, old with
+        {
+            Collation = "utf8mb4_bin",
+            Columns = [old.Columns[0] with { Comment = "c" }, old.Columns[1] with { Type = "varchar(9)" }, new ColumnDef { Name = "new", Type = "varchar(5)" }],
+        });
+        Assert.Contains("`a` varchar(20) COLLATE utf8mb4_general_ci NULL", sql);
+        Assert.Contains("`n` varchar(9) NULL", sql);     // wasn't text: takes the new default
+        Assert.Contains("`new` varchar(5) NULL", sql);
+    }
+}
+
 public class ForeignKeyDdlTests
 {
     private static TableDef T(params ForeignKeyDef[] fks) => new()

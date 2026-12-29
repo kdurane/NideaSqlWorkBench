@@ -241,7 +241,7 @@ public sealed record TableDef
     {
         const string marker = "on update ";
         var i = extra.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        return i < 0 ? "" : extra[(i + marker.Length)..].Trim();
+        return i < 0 ? "" : extra[(i + marker.Length)..].Split(',')[0].Trim();   // "on update current_timestamp(), INVISIBLE"
     }
 }
 
@@ -326,6 +326,7 @@ public static class DdlGenerator
         // only the columns that moved get a position: the longest run kept in the same relative order stays put,
         // the others go AFTER their new neighbour (one column moved → one AFTER, not a MODIFY of every column)
         var stay = LongestCommonOrder(oldOrder, newOrderOfKept);
+        var renames = Renames(now);
         string? previous = null;
         foreach (var c in now.Columns)
         {
@@ -340,9 +341,10 @@ public static class DdlGenerator
                 if (changed || moved)
                 {
                     var pos = moved ? position : "";
+                    var definition = InPlace(c, o, old, now, renames).Definition();
                     parts.Add(c.Name.Equals(c.OriginalName, StringComparison.Ordinal)
-                        ? $"MODIFY COLUMN {c.Definition()}{pos}"
-                        : $"CHANGE COLUMN {SqlQuote.Identifier(c.OriginalName)} {c.Definition()}{pos}");
+                        ? $"MODIFY COLUMN {definition}{pos}"
+                        : $"CHANGE COLUMN {SqlQuote.Identifier(c.OriginalName)} {definition}{pos}");
                 }
             }
             previous = c.Name;
@@ -375,6 +377,30 @@ public static class DdlGenerator
         }
         return sb.ToString();
     }
+
+    /// <summary>
+    /// An existing column as its MODIFY / CHANGE has to say it. Its CHECK and generated expression name the columns as
+    /// they'll be (the server renames them only in columns the ALTER doesn't mention). And if the table's collation
+    /// changes too, a text column keeps the one it has: that's a new default for columns added later, and left unsaid
+    /// here the server would convert just the columns that happen to be edited along with it.
+    /// </summary>
+    private static ColumnDef InPlace(ColumnDef c, ColumnDef original, TableDef old, TableDef now, IReadOnlyDictionary<string, string> renames)
+    {
+        if (renames.Count > 0) c = c with { Check = RenameIn(c.Check, renames), GeneratedExpression = RenameIn(c.GeneratedExpression, renames) };
+        return c.Charset.Length == 0 && c.Collation.Length == 0 && old.Collation.Length > 0 && now.Collation.Length > 0 && now.Collation != old.Collation &&
+               ColumnDef.IsText(original.Type)
+            ? c with { Collation = old.Collation }
+            : c;
+    }
+
+    /// <summary>Quoted column names in an expression, renamed (the server always quotes them).</summary>
+    private static string RenameIn(string expression, IReadOnlyDictionary<string, string> renames) =>
+        string.Concat(SqlLexer.Tokenize(expression).Select(t =>
+        {
+            var text = t.Text(expression);
+            return t.Kind == SqlTokenKind.QuotedIdentifier && text.Length > 2 && renames.TryGetValue(text[1..^1].Replace("``", "`"), out var to)
+                ? SqlQuote.Identifier(to) : text;
+        }));
 
     /// <summary>The foreign keys <see cref="AlterTable"/> drops in a statement of its own, before the rest: removed ones, and changed ones it adds again.</summary>
     public static List<ForeignKeyDef> DroppedForeignKeys(TableDef old, TableDef now) =>

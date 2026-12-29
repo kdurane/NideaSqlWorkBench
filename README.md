@@ -42,13 +42,17 @@ dotnet run --project src/NideaSqlWorkbench
 dotnet test tests/NideaSqlWorkbench.Tests
 ```
 
+After changing anything that writes SQL or data, also run the [server checks](tests/NideaSqlWorkbench.ServerChecks/README.md)
+against throwaway MariaDB servers in containers.
+
 ## Layout
 
 - `src/NideaSqlWorkbench` — the Avalonia app (Views, ViewModels, Services, Controls, Editor, Styles)
 - `src/NideaSqlWorkbench.Core` — no UI: SQL lexer/splitter/formatter, completion, connections, schema reading, DDL
   generation, dump/restore
 - `src/AvaloniaEdit` — our copy of AvaloniaEdit (MIT, see its LICENSE and UPSTREAM.md)
-- `tests/NideaSqlWorkbench.Tests`
+- `tests/NideaSqlWorkbench.Tests` — unit tests, no server needed
+- `tests/NideaSqlWorkbench.ServerChecks` — end-to-end checks against real servers in containers
 
 The UI follows MySQL Workbench's ideas and layout, but contains none of its code or artwork.
 

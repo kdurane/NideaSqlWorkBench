@@ -7,18 +7,30 @@ public static class SqlNames
     /// <summary>
     /// Removes `schema`. in front of names of that schema (MariaDB's SHOW CREATE VIEW qualifies everything), so a
     /// definition reads plainly and can be loaded into a schema of another name. Only quoted names followed by a dot.
+    /// Where a table or alias has the schema's name too, `x`.`id` may be that table's column, and stays.
     /// </summary>
     public static string StripSchema(string sql, string schema)
     {
         var quoted = SqlQuote.Identifier(schema);
         var tokens = SqlLexer.Tokenize(sql);
+        bool Is(int i, SqlTokenKind kind) => i >= 0 && i < tokens.Count && tokens[i].Kind == kind;
+        bool IsName(int i) => Is(i, SqlTokenKind.QuotedIdentifier) && string.Equals(tokens[i].Text(sql), quoted, StringComparison.OrdinalIgnoreCase);
+        var ambiguous = Enumerable.Range(0, tokens.Count).Any(i => IsName(i) && (Is(i - 1, SqlTokenKind.Dot) || !Is(i + 1, SqlTokenKind.Dot)));
+        bool IsSchema(int i)
+        {
+            if (Is(i - 1, SqlTokenKind.Dot)) return false;   // the table in `schema`.`table`.`column`
+            if (!ambiguous || Is(i + 3, SqlTokenKind.Dot) || Is(i + 3, SqlTokenKind.OpenParen)) return true;   // three parts, or a function
+            // two parts: a table (or the view itself) after these words, else a column
+            var before = i - 1;
+            while (before >= 0 && (tokens[before].IsTrivia || tokens[before].Kind == SqlTokenKind.OpenParen)) before--;
+            return Is(before, SqlTokenKind.Word) && tokens[before].Text(sql).ToUpperInvariant() is "FROM" or "JOIN" or "STRAIGHT_JOIN" or "VIEW";
+        }
         var sb = new StringBuilder(sql.Length);
         var pos = 0;
         for (var i = 0; i < tokens.Count - 1; i++)
         {
             var t = tokens[i];
-            if (t.Kind == SqlTokenKind.QuotedIdentifier && tokens[i + 1].Kind == SqlTokenKind.Dot &&
-                string.Equals(t.Text(sql), quoted, StringComparison.OrdinalIgnoreCase))
+            if (IsName(i) && Is(i + 1, SqlTokenKind.Dot) && IsSchema(i))
             {
                 sb.Append(sql, pos, t.Start - pos);
                 pos = tokens[i + 1].End;

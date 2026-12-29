@@ -3,4 +3,5 @@
   <Project Path="src/NideaSqlWorkbench.Core/NideaSqlWorkbench.Core.csproj" />
   <Project Path="src/AvaloniaEdit/AvaloniaEdit.csproj" />
   <Project Path="tests/NideaSqlWorkbench.Tests/NideaSqlWorkbench.Tests.csproj" />
+  <Project Path="tests/NideaSqlWorkbench.ServerChecks/NideaSqlWorkbench.ServerChecks.csproj" />
 </Solution>

@@ -88,6 +88,9 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
         }
     }
 
+    // Skipping duplicates: rows per INSERT, few enough for the server to keep every warning (max_error_count's most is 65535)
+    private const int SkipBatchRows = 1000;
+
     private static async Task<long> InsertAsync(MySqlConnection conn, TabularReader reader, TableImportOptions o, string table,
         IProgress<TableImportProgress>? progress, CancellationToken ct)
     {
@@ -102,6 +105,8 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
 
         var sb = new StringBuilder();
         long rows = 0, batchFirstRow = 1;
+        var checkSkipped = o.Strict && o.Duplicates == DuplicateHandling.Skip;
+        if (checkSkipped) await Exec(conn, "SET SESSION max_error_count = 65535, sql_notes = 0", ct, tx);
         var lastReport = Environment.TickCount64;
 
         async Task Flush()
@@ -111,6 +116,7 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
             try
             {
                 await Exec(conn, sb.ToString(), ct, tx);
+                if (checkSkipped) await CheckOnlyDuplicatesSkippedAsync(conn, tx, batchFirstRow, ct);
             }
             catch (MySqlException e)
             {
@@ -140,7 +146,7 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
             }
             sb.Append(')');
             rows++;
-            if (sb.Length >= o.MaxStatementBytes) await Flush();
+            if (sb.Length >= o.MaxStatementBytes || (checkSkipped && rows - batchFirstRow + 1 >= SkipBatchRows)) await Flush();
             if (Environment.TickCount64 - lastReport > 200)
             {
                 progress?.Report(new TableImportProgress(rows, reader.Progress));
@@ -152,6 +158,24 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
         progress?.Report(new TableImportProgress(rows, 1));
         return rows;
     }
+
+    /// <summary>
+    /// INSERT IGNORE turns every error into a warning, not only duplicate keys: a value too long is cut, a bad date
+    /// zeroed, whatever the sql_mode. Anything it let through but a duplicate fails the import, as without IGNORE.
+    /// (Notes, which are off, are what a strict INSERT accepts too, such as a decimal rounded.)
+    /// </summary>
+    private static async Task CheckOnlyDuplicatesSkippedAsync(MySqlConnection conn, MySqlTransaction tx, long batchFirstRow, CancellationToken ct)
+    {
+        await using var cmd = new MySqlCommand("SHOW WARNINGS", conn, tx) { CommandTimeout = 0 };
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            if (r.GetInt32(1) is (int)MySqlErrorCode.DuplicateKeyEntry or DuplicateEntryWithKeyName) continue;
+            throw new TableImportException(Describe(r.GetString(2), batchFirstRow), null);
+        }
+    }
+
+    private const int DuplicateEntryWithKeyName = 1586;
 
     /// <summary>The server says "at row N" of the INSERT: turn that into the file's data row.</summary>
     internal static string Describe(string message, long batchFirstRow)
@@ -171,7 +195,7 @@ public sealed partial class TableDataImporter(DbEndpoint endpoint)
     }
 }
 
-public sealed class TableImportException(string message, Exception inner) : Exception(message, inner);
+public sealed class TableImportException(string message, Exception? inner) : Exception(message, inner);
 
 /// <summary>Picks a column type for a new table from sample values (as text).</summary>
 public sealed class ColumnTypeGuess
