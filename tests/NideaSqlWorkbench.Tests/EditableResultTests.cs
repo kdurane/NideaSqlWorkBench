@@ -41,6 +41,17 @@ public class EditableResultTests
     }
 
     [Fact]
+    public void SelfJoinIsReadOnly()
+    {
+        // SELECT e.id, m.name FROM emp e JOIN emp m: the name belongs to another row than the id
+        static ResultColumn Col(string name, string alias, bool key) =>
+            new(name, "VARCHAR", typeof(string), "emp", "shop", name, key, false, true, false, false, 50) { TableAlias = alias };
+        static QueryResult Of(string first, string second) => new() { Sql = "", Columns = [Col("id", first, true), Col("name", second, false)], Rows = [["2", "Ann"]] };
+        Assert.False(new EditableResult(Of("e", "m"), "shop").CanEdit);
+        Assert.True(new EditableResult(Of("e", "e"), "shop").CanEdit);
+    }
+
+    [Fact]
     public void ReadOnlyWithoutKey()
     {
         var e = new EditableResult(Result(withKey: false), "shop");

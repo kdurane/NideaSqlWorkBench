@@ -84,27 +84,46 @@ public static class ObjectScript
     private static string Unquote(string s) => s.Length >= 2 && s[0] == '`' ? s[1..^1].Replace("``", "`") : s;
 
     /// <summary>
-    /// The statements that put the edited DDL in place (run with <paramref name="schema"/> as the default schema):
-    /// CREATE OR REPLACE where the server has it, else DROP IF EXISTS + CREATE; a rename also drops the old name.
+    /// Whether the DDL's name makes it another object. Routine and event names ignore case on every server, so MyProc →
+    /// myproc is still the same one; views and triggers may be two (it depends on the server).
+    /// </summary>
+    public static bool IsRename(string type, string? originalName, string? name) =>
+        originalName is not null && name is not null &&
+        !originalName.Equals(name, type is "PROCEDURE" or "FUNCTION" or "EVENT" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>
+    /// The statements that put the edited DDL in place (run with its schema as the default schema).
+    /// An edited object: CREATE OR REPLACE where the server has it, else DROP IF EXISTS + CREATE. A new or renamed one: a
+    /// plain CREATE, which the server refuses if the name is taken, so it can't replace another object; a rename then
+    /// drops the old name.
     /// </summary>
     public static List<string> ForApply(string ddl, string type, string? originalName, bool mariaDb)
     {
         ddl = ddl.Trim().TrimEnd(';').Trim();
         var name = ParseName(ddl, type) ?? originalName ?? "";
+        var renamed = IsRename(type, originalName, name);
         var list = new List<string>();
-        var renamed = originalName is not null && !originalName.Equals(name, StringComparison.Ordinal);
-        var canReplace = (mariaDb || type == "VIEW") && type != "EVENT" || mariaDb;
-        if (canReplace)
+        if (renamed)
+            // also when OR REPLACE was typed: if the server takes both names for the same object, the DROP would remove the new one
+            ddl = WithOrReplace(ddl, false);
+        else if (originalName is not null)
         {
-            if (!ddl.StartsWith("CREATE OR REPLACE", StringComparison.OrdinalIgnoreCase) && ddl.StartsWith("CREATE", StringComparison.OrdinalIgnoreCase))
-                ddl = "CREATE OR REPLACE" + ddl[6..];
+            if (mariaDb || type == "VIEW") ddl = WithOrReplace(ddl, true);
+            else list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(originalName)}");
         }
-        else if (originalName is not null && originalName.Equals(name, StringComparison.Ordinal))
-            list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(name)}");
         list.Add(ddl);
-        // a rename drops the old one only after the new one was created: a CREATE the server refuses leaves it in place
+        // only after the new one was created: a CREATE the server refuses leaves the old one in place
         if (renamed) list.Add($"DROP {type} IF EXISTS {SqlQuote.Identifier(originalName!)}");
         return list;
+    }
+
+    /// <summary>The CREATE statement with or without its OR REPLACE.</summary>
+    private static string WithOrReplace(string ddl, bool replace)
+    {
+        var tokens = SqlLexer.Tokenize(ddl).Where(t => !t.IsTrivia).Take(3).ToList();
+        bool Is(int i, string word) => i < tokens.Count && tokens[i].Text(ddl).Equals(word, StringComparison.OrdinalIgnoreCase);
+        if (!Is(0, "CREATE") || (Is(1, "OR") && Is(2, "REPLACE")) == replace) return ddl;
+        return replace ? ddl.Insert(tokens[0].End, " OR REPLACE") : ddl.Remove(tokens[0].End, tokens[2].End - tokens[0].End);
     }
 
     /// <summary>The statements as a script to show for review (DELIMITER around bodies with ';').</summary>

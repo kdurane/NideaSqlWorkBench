@@ -358,7 +358,7 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
                 col.AllowDBNull != false,
                 col.IsAutoIncrement == true,
                 col.DataType == typeof(byte[]),
-                col.ColumnSize ?? 0));
+                col.ColumnSize ?? 0) { TableAlias = my?.TableName ?? "" });
         }
         return columns;
     }

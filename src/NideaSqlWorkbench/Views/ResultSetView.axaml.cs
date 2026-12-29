@@ -49,9 +49,9 @@ public partial class ResultSetView : UserControl
     private async void OnViewValue(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || Grid.CurrentRow < 0 || Grid.CurrentColumn < 0) return;
-        var row = Grid.CurrentRow;
+        var row = vm.RowAt(Grid.CurrentRow);   // the record, not its place: a filter may move it while the window is open
         var col = Grid.CurrentColumn;
-        var w = new ValueViewerWindow(vm.ColumnHeader(col), vm.GetValue(row, col), vm.CanEdit);
+        var w = new ValueViewerWindow(vm.ColumnHeader(col), row.Current[col], vm.CanEdit);
         if (TopLevel.GetTopLevel(this) is Window owner && await w.ShowDialog<bool>(owner) && vm.CanEdit)
             vm.TrySetValue(row, col, w.IsNull ? null : w.Text);
     }

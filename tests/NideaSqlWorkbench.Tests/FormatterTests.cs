@@ -128,8 +128,32 @@ public class ObjectScriptTests
     public void ApplyRenameDropsOldAfterCreatingNew()
     {
         var s = ObjectScript.ForApply("CREATE VIEW `v2` AS SELECT 1", "VIEW", "v1", mariaDb: true);
-        Assert.Equal(["CREATE OR REPLACE VIEW `v2` AS SELECT 1", "DROP VIEW IF EXISTS `v1`"], s);
+        Assert.Equal(["CREATE VIEW `v2` AS SELECT 1", "DROP VIEW IF EXISTS `v1`"], s);
     }
+
+    [Theory]
+    [InlineData("PROCEDURE", "CREATE PROCEDURE `myproc`() SELECT 1")]
+    [InlineData("EVENT", "CREATE EVENT `myproc` ON SCHEDULE EVERY 1 DAY DO SELECT 1")]
+    public void ApplyCaseOnlyRenameNeverDrops(string type, string ddl)
+    {
+        // the same object to the server: a DROP of the old spelling removed the one just created
+        Assert.Equal(["CREATE OR REPLACE" + ddl[6..]], ObjectScript.ForApply(ddl, type, "MyProc", mariaDb: true));
+        Assert.Equal(["DROP " + type + " IF EXISTS `MyProc`", ddl], ObjectScript.ForApply(ddl, type, "MyProc", mariaDb: false));
+    }
+
+    [Fact]
+    public void ApplyNewObjectDoesNotReplaceOneWithItsName()
+    {
+        var ddl = "CREATE PROCEDURE `p`() SELECT 1";
+        Assert.Equal([ddl], ObjectScript.ForApply(ddl, "PROCEDURE", null, mariaDb: true));
+        // asked for in so many words
+        Assert.Equal(["CREATE OR REPLACE PROCEDURE p() SELECT 1"], ObjectScript.ForApply("CREATE OR REPLACE PROCEDURE p() SELECT 1", "PROCEDURE", null, mariaDb: true));
+    }
+
+    [Fact]
+    public void ApplyRenameIgnoresTypedOrReplace() =>
+        Assert.Equal(["-- note\nCREATE VIEW `v2` AS SELECT 1", "DROP VIEW IF EXISTS `v1`"],
+            ObjectScript.ForApply("-- note\nCREATE  or replace VIEW `v2` AS SELECT 1", "VIEW", "v1", mariaDb: true));
 
     [Fact]
     public void ApplyOnMySqlDropsRoutineFirst()

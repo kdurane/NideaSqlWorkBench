@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using NideaSqlWorkbench.Core.Connections;
 using NideaSqlWorkbench.Core.Db;
 using NideaSqlWorkbench.Core.Sql;
@@ -25,7 +26,7 @@ public sealed record RestoreProgress(string File, long BytesRead, long TotalByte
 /// With <see cref="RestoreOptions.ContinueOnError"/> statements go one at a time: after an error inside a batch the
 /// server skips the rest of it, and nothing says how far it got.
 /// </summary>
-public sealed class DumpRestorer(DbEndpoint endpoint)
+public sealed partial class DumpRestorer(DbEndpoint endpoint)
 {
     private const int BatchBytes = 2 * 1024 * 1024;
     private const int SmallStatement = 64 * 1024;
@@ -86,7 +87,7 @@ public sealed class DumpRestorer(DbEndpoint endpoint)
             {
                 ct.ThrowIfCancellationRequested();
                 var text = st.Text;
-                if (options.ForceTargetSchema && Skip(st)) continue;
+                if (options.ForceTargetSchema && IsSchemaStatement(st.Text)) continue;
                 // a schema-qualified trigger would go back into the dump's schema, not the one being loaded into
                 if (options.ForceTargetSchema && options.TargetSchema is { Length: > 0 } loadInto && text.Contains("TRIGGER", StringComparison.OrdinalIgnoreCase))
                     text = SqlNames.RetargetTrigger(text, loadInto);
@@ -119,14 +120,24 @@ public sealed class DumpRestorer(DbEndpoint endpoint)
         return fs.ReadByte() == 0x1f && fs.ReadByte() == 0x8b;
     }
 
-    /// <summary>With a forced target schema, the dump's own USE / CREATE DATABASE are dropped.</summary>
-    private static bool Skip(SqlStatement st)
+    /// <summary>
+    /// USE and CREATE / DROP / ALTER DATABASE: left out with a forced target schema, as they act on the schema the dump
+    /// came from (mysqldump --add-drop-database would drop the original). Usually in a version comment
+    /// (/*!40000 DROP DATABASE ...*/), which the server runs, so what's inside counts.
+    /// </summary>
+    internal static bool IsSchemaStatement(string sql)
     {
-        if (st.Verb == "USE") return true;
-        if (st.Verb != "CREATE") return false;
-        var tokens = SqlLexer.Tokenize(st.Text).Where(t => !t.IsTrivia).Take(2).ToList();
-        return tokens.Count == 2 && tokens[1].Text(st.Text).ToUpperInvariant() is "DATABASE" or "SCHEMA";
+        var head = VersionComment().Replace(sql.Length > 1024 ? sql[..1024] : sql, " ");
+        var words = SqlLexer.Tokenize(head).Where(t => t.Kind == SqlTokenKind.Word).Take(4).Select(t => t.Text(head).ToUpperInvariant()).ToList();
+        if (words.Count == 0) return false;
+        if (words[0] == "USE") return true;
+        if (words[0] is not ("CREATE" or "DROP" or "ALTER")) return false;
+        var kind = words.Count > 3 && words[1] == "OR" && words[2] == "REPLACE" ? 3 : 1;
+        return words.Count > kind && words[kind] is "DATABASE" or "SCHEMA";
     }
+
+    [GeneratedRegex(@"/\*M?!\d*")]
+    private static partial Regex VersionComment();
 
     private static async Task Exec(MySqlConnection conn, string sql, CancellationToken ct)
     {

@@ -15,6 +15,9 @@ public sealed record ResultColumn(
     bool IsBinary,
     int Size)
 {
+    /// <summary>The table's name in the query (its alias): tells the two sides of a self-join apart, which <see cref="BaseTable"/> doesn't.</summary>
+    public string TableAlias { get; init; } = "";
+
     public bool IsNumeric => ClrType == typeof(int) || ClrType == typeof(long) || ClrType == typeof(decimal) || ClrType == typeof(double) ||
                              ClrType == typeof(float) || ClrType == typeof(short) || ClrType == typeof(sbyte) || ClrType == typeof(byte) ||
                              ClrType == typeof(uint) || ClrType == typeof(ulong) || ClrType == typeof(ushort);
@@ -47,7 +50,10 @@ public sealed class QueryResult
     /// </summary>
     public IReadOnlyList<string>? TableKey { get; set; }
 
-    /// <summary>All columns come from one base table: the grid can be edited if that table has a key in the result.</summary>
+    /// <summary>
+    /// All columns come from one use of one base table: the grid can be edited if that table has a key in the result.
+    /// A table joined to itself doesn't count: its columns are from different rows, and the key would find only one of them.
+    /// </summary>
     public string? SingleTable
     {
         get
@@ -55,7 +61,8 @@ public sealed class QueryResult
             if (Columns.Count == 0) return null;
             var t = Columns[0].BaseTable;
             var s = Columns[0].BaseSchema;
-            return t.Length > 0 && Columns.All(c => c.BaseTable == t && c.BaseSchema == s) ? t : null;
+            var a = Columns[0].TableAlias;
+            return t.Length > 0 && Columns.All(c => c.BaseTable == t && c.BaseSchema == s && c.TableAlias == a) ? t : null;
         }
     }
 

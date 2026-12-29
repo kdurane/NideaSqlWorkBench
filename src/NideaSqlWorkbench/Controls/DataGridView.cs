@@ -212,12 +212,18 @@ public sealed class DataGridView : Grid
 
     public bool IsEditing => _editor.IsVisible;
 
+    // the cell being edited: the record, not its row number, which a sort or filter may change meanwhile
+    private object? _editKey;
+    private int _editColumn;
+
     public void BeginEdit(string? initialText = null)
     {
         var src = Source;
         if (src is null || !src.CanEdit || CurrentRow < 0 || CurrentColumn < 0) return;
         if (src.GetRowState(CurrentRow) == GridRowState.Deleted) return;
         _canvas.EnsureVisible(CurrentRow, CurrentColumn);
+        _editKey = src.RowKey(CurrentRow);
+        _editColumn = CurrentColumn;
         var value = src.GetValue(CurrentRow, CurrentColumn);
         _editor.Text = initialText ?? (value is null ? "" : src.FormatValue(value));
         _editor.FontSize = CellFontSize;
@@ -234,16 +240,28 @@ public sealed class DataGridView : Grid
         if (!_editor.IsVisible) return;
         var src = Source;
         _editor.IsVisible = false;
-        if (src is not null && CurrentRow >= 0 && CurrentColumn >= 0)
+        if (src is not null && EditedRow(src) is var row and >= 0)
         {
-            var old = src.GetValue(CurrentRow, CurrentColumn);
+            if (row != CurrentRow) _canvas.SetCurrent(row, _editColumn, extend: false);
+            var old = src.GetValue(row, _editColumn);
             var text = _editor.Text ?? "";
-            var unchanged = old is not null && src.FormatValue(old) == text;
-            if (!unchanged || (old is null && text.Length > 0))
-                src.TrySetValue(CurrentRow, CurrentColumn, text);
+            // a NULL cell left empty stays NULL: opening it and leaving isn't an edit ('' can be set in View Value)
+            if (text != (old is null ? "" : src.FormatValue(old)))
+                src.TrySetValue(row, _editColumn, text);
         }
+        _editKey = null;
         _canvas.InvalidateVisual();
         Focus();
+    }
+
+    /// <summary>Where the record being edited is now, or -1 if it's no longer shown.</summary>
+    private int EditedRow(IGridSource src)
+    {
+        if (_editKey is null) return -1;
+        if (CurrentRow >= 0 && CurrentRow < src.RowCount && _editKey.Equals(src.RowKey(CurrentRow))) return CurrentRow;
+        for (var r = 0; r < src.RowCount; r++)
+            if (_editKey.Equals(src.RowKey(r))) return r;
+        return -1;
     }
 
     public void CancelEdit()

@@ -14,7 +14,8 @@ namespace NideaSqlWorkbench.ViewModels;
 public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
 {
     private readonly Func<ResultSetViewModel, Task> _apply;
-    private int[] _view;
+    private EditRow[] _view;   // the rows as shown: sorted and filtered
+    private int _rowCount;     // Data.Rows.Count when _view was made
     private int _sortColumn = -1;
     private int _sortDirection;
 
@@ -25,7 +26,8 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
         _currentSchema = currentSchema;
         Data = new EditableResult(result, currentSchema, keyPending);
         _apply = apply;
-        _view = [.. Enumerable.Range(0, Data.Rows.Count)];
+        _view = [.. Data.Rows];
+        _rowCount = _view.Length;
         Data.Changed += OnDataChanged;
     }
 
@@ -79,7 +81,7 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
 
     private void OnDataChanged()
     {
-        RebuildView();
+        KeepView();
         HasChanges = Data.HasChanges;
         // the table's key arrives after the result: editable (or not) from then
         OnPropertyChanged(nameof(ReadOnlyReason));
@@ -87,31 +89,51 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
         OnPropertyChanged(nameof(CanEdit));
     }
 
+    /// <summary>
+    /// After an edit the rows stay where they are, even if the new value sorts elsewhere or no longer matches the
+    /// filter: moving them would put another record under the cursor, and the next cell typed would change that one.
+    /// Only rows that went or were added change the list. Sorting or filtering again puts everything in its place.
+    /// </summary>
+    private void KeepView()
+    {
+        if (Data.Rows.Count != _rowCount)
+        {
+            var present = Data.Rows.ToHashSet();
+            var shown = _view.ToHashSet();
+            _view = [.. _view.Where(present.Contains), .. Data.Rows.Where(r => r.Inserted && !shown.Contains(r))];
+            _rowCount = Data.Rows.Count;
+            OnPropertyChanged(nameof(RowCountText));
+        }
+        Changed?.Invoke();
+    }
+
     private void RebuildView()
     {
         // rows added in the grid stay at the bottom, outside sorting and filtering, so they don't jump away while typed in
-        IEnumerable<int> rows = Enumerable.Range(0, Data.Rows.Count).Where(i => !Data.Rows[i].Inserted);
+        var rows = Data.Rows.Where(r => !r.Inserted);
         var filter = FilterText.Trim();
         if (filter.Length > 0)
-            rows = rows.Where(i => Data.Rows[i].Current.Any(v => v is not null && ValueFormatter.Format(v).Contains(filter, StringComparison.OrdinalIgnoreCase)));
+            rows = rows.Where(r => r.Current.Any(v => v is not null && ValueFormatter.Format(v).Contains(filter, StringComparison.OrdinalIgnoreCase)));
         if (_sortColumn >= 0 && _sortDirection != 0 && _sortColumn < Data.Columns.Count)
         {
             var c = _sortColumn;
             var cmp = new ValueComparer();
             rows = _sortDirection > 0
-                ? rows.OrderBy(i => Data.Rows[i].Current[c], cmp)
-                : rows.OrderByDescending(i => Data.Rows[i].Current[c], cmp);
+                ? rows.OrderBy(r => r.Current[c], cmp)
+                : rows.OrderByDescending(r => r.Current[c], cmp);
         }
-        _view = [.. rows, .. Enumerable.Range(0, Data.Rows.Count).Where(i => Data.Rows[i].Inserted)];
+        _view = [.. rows, .. Data.Rows.Where(r => r.Inserted)];
+        _rowCount = Data.Rows.Count;
         OnPropertyChanged(nameof(RowCountText));
         Changed?.Invoke();
     }
 
-    public EditRow RowAt(int viewRow) => Data.Rows[_view[viewRow]];
+    public EditRow RowAt(int viewRow) => _view[viewRow];
 
     // ---------------------------------------------------------------- IGridSource
 
     public int RowCount => _view.Length;
+    public object RowKey(int row) => RowAt(row);
     public int ColumnCount => Data.Columns.Count;
     public string ColumnHeader(int column) => Data.Columns[column].Name;
 
@@ -134,9 +156,11 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     public bool IsCellModified(int row, int column) => RowAt(row).Modified[column];
     public bool CanEdit => Data.CanEdit;
 
-    public bool TrySetValue(int row, int column, string? text)
+    public bool TrySetValue(int row, int column, string? text) => TrySetValue(RowAt(row), column, text);
+
+    public bool TrySetValue(EditRow row, int column, string? text)
     {
-        if (!Data.TrySetText(RowAt(row), column, text, out var error))
+        if (!Data.TrySetText(row, column, text, out var error))
         {
             Status = error ?? "";
             return false;

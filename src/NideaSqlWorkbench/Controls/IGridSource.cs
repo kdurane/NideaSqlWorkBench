@@ -7,6 +7,8 @@ public interface IGridSource
 {
     int RowCount { get; }
     int ColumnCount { get; }
+    /// <summary>What identifies the record at a row, whatever its place: a sort or filter may move it while a cell is being edited.</summary>
+    object RowKey(int row) => row;
     string ColumnHeader(int column);
     /// <summary>Shown under the name in the header tooltip (type, table).</summary>
     string ColumnDetail(int column);

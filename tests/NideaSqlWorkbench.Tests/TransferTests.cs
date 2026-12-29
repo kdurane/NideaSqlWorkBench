@@ -25,6 +25,21 @@ public class TransferTests
     public void StripDefiner_LeavesOtherDefinersAlone(string sql) =>
         Assert.Equal(sql, SqlNames.StripDefiner(sql));
 
+    [Theory]
+    [InlineData("USE `shop`", true)]
+    [InlineData("/*!40000 DROP DATABASE IF EXISTS `shop`*/", true)]
+    [InlineData("/*M!100100 DROP SCHEMA shop */", true)]
+    [InlineData("DROP /* old */ DATABASE shop", true)]
+    [InlineData("CREATE DATABASE /*!32312 IF NOT EXISTS*/ `shop`", true)]
+    [InlineData("CREATE OR REPLACE DATABASE shop", true)]
+    [InlineData("ALTER DATABASE `shop` CHARACTER SET utf8mb4", true)]
+    [InlineData("DROP TABLE IF EXISTS `database`", false)]
+    [InlineData("/*!50001 DROP VIEW IF EXISTS `v`*/", false)]
+    [InlineData("CREATE TABLE `t` (`schema` int)", false)]
+    [InlineData("INSERT INTO t VALUES ('DROP DATABASE shop')", false)]
+    public void ForcedTarget_LeavesOutSchemaStatements(string sql, bool skipped) =>
+        Assert.Equal(skipped, DumpRestorer.IsSchemaStatement(sql));
+
     private static string Show(params string?[] values) => string.Join(" | ", values.Select(v => v ?? "<null>"));
 
     private static string TempFile(string ext, string content)

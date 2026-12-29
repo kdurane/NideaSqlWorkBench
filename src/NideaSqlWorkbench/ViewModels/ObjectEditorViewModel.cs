@@ -155,7 +155,7 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
         var statements = ObjectScript.ForApply(Document.Text, ObjectType, OriginalName, _connection.IsMariaDb);
         // a rename drops the original: say so in words, not only in the SQL
         var newName = ObjectScript.ParseName(Document.Text, ObjectType);
-        var message = OriginalName is not null && newName is not null && newName != OriginalName
+        var message = ObjectScript.IsRename(ObjectType, OriginalName, newName)
             ? $"This RENAMES the {ObjectType.ToLowerInvariant()} {OriginalName} to {newName}: {newName} is created and {OriginalName} is dropped. " +
               "Anything that uses the old name will stop working.\n\nReview the SQL that will be run:"
             : "Review the SQL that will be run:";
