@@ -70,15 +70,38 @@ public sealed partial class Shell : ObservableObject
 
     /// <summary>
     /// The active tab's script file may have been changed by another program: check (and offer to reload) once things
-    /// have settled. Called when a tab or an app window comes to the front.
+    /// have settled. Called when a tab or an app window comes to the front. Never while a mouse button is down: the
+    /// click that brought the window forward would end on the dialog, and the editor, never told the button came up,
+    /// would go on selecting text as the mouse moves.
     /// </summary>
     public void CheckActiveFile()
     {
-        if (ActiveDocument is not SqlEditorViewModel { FilePath: not null } editor) return;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        if (ActiveDocument is not SqlEditorViewModel { FilePath: not null }) return;
+        // the press of an activating click arrives just after the activation: give it a moment to show up
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
         {
-            if (ActiveDocument == editor && !IsShuttingDown) _ = editor.CheckFileChangedAsync();
-        }, Avalonia.Threading.DispatcherPriority.Background);
+            if (PointerDown) _fileCheckPending = true;
+            else RunFileCheck();
+        }, TimeSpan.FromMilliseconds(150));
+    }
+
+    private bool _fileCheckPending;
+
+    /// <summary>A mouse button is held down in one of the app's windows (kept by App).</summary>
+    public bool PointerDown { get; private set; }
+
+    public void SetPointerDown(bool down)
+    {
+        PointerDown = down;
+        if (down || !_fileCheckPending) return;
+        _fileCheckPending = false;
+        // after the release has reached the editor
+        Avalonia.Threading.Dispatcher.UIThread.Post(RunFileCheck, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    private void RunFileCheck()
+    {
+        if (ActiveDocument is SqlEditorViewModel { FilePath: not null } editor && !IsShuttingDown) _ = editor.CheckFileChangedAsync();
     }
 
     public void OpenDocument(WorkbenchDocument doc)

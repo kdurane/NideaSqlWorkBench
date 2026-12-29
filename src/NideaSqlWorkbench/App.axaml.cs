@@ -67,6 +67,11 @@ public partial class App : Application
         {
             if (e.NewValue is true) shell.CheckActiveFile();
         });
+        // whether a mouse button is down anywhere in the app, so that check waits for the click to finish
+        Avalonia.Input.InputElement.PointerPressedEvent.AddClassHandler<Window>((_, _) => shell.SetPointerDown(true),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        Avalonia.Input.InputElement.PointerReleasedEvent.AddClassHandler<Window>((_, _) => shell.SetPointerDown(false),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         shell.HomeFactory = () => new HomeViewModel(shell);
         shell.AutoSaver = new TabAutoSaver(shell, settings);
         SqlEditorViewModel.Navigator = provider.GetRequiredService<NavigatorViewModel>();
