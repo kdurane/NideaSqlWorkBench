@@ -65,6 +65,20 @@ public sealed partial class Shell : ObservableObject
     partial void OnActiveDocumentChanged(WorkbenchDocument? value)
     {
         if (value?.Connection is { } c) _lastConnection = c;
+        CheckActiveFile();
+    }
+
+    /// <summary>
+    /// The active tab's script file may have been changed by another program: check (and offer to reload) once things
+    /// have settled. Called when a tab or an app window comes to the front.
+    /// </summary>
+    public void CheckActiveFile()
+    {
+        if (ActiveDocument is not SqlEditorViewModel { FilePath: not null } editor) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (ActiveDocument == editor && !IsShuttingDown) _ = editor.CheckFileChangedAsync();
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     public void OpenDocument(WorkbenchDocument doc)

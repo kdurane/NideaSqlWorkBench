@@ -145,6 +145,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         Text = Document.Text,
         FilePath = FilePath,
         IsDirty = FilePath is not null && IsDirty,
+        FileHash = _disk?.Hash,
         Generated = FilePath is null && !IsDirty,
         Scratch = IsScratch,
         Schema = CurrentSchema,
@@ -161,6 +162,11 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         // untitled: edited unless the app wrote the text (saves from before Generated existed count as edited)
         IsDirty = tab.FilePath is null ? !tab.Generated : tab.IsDirty;
         _restoredCaret = Math.Clamp(tab.Caret, 0, Document.TextLength);
+        if (tab.FilePath is not { } path) return;
+        // unedited: the text was just read from the file. Edited: compare against the file as it was when saved, so
+        // a change made while the app was closed is still noticed (older saves have no hash: take the file as it is)
+        if (!IsDirty || tab.FileHash is null) _disk = FileStamp.Of(path, IsDirty ? null : Document.Text);
+        else _disk = new FileStamp(DateTime.MinValue, -1, tab.FileHash);
     }
 
     /// <summary>Caret position to put the view at when it first attaches (restored tabs).</summary>
@@ -612,14 +618,100 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         if (Document.TextLength == 0 && FilePath is null)
         {
             Document.Text = text;
-            FilePath = path;
-            IsDirty = false;
+            SetFile(path, text);
         }
-        else
+        else _shell.NewQuery(_connection, text, CurrentSchema).SetFile(path, text);
+    }
+
+    /// <summary>The tab now shows <paramref name="path"/>, whose contents are <paramref name="text"/> (just read or written).</summary>
+    public void SetFile(string path, string text)
+    {
+        FilePath = path;
+        IsDirty = false;
+        _disk = FileStamp.Of(path, text);
+    }
+
+    /// <summary>The file as this tab last read or wrote it: to notice when something else changes it.</summary>
+    private FileStamp? _disk;
+    private bool _checkingFile;
+
+    private sealed record FileStamp(DateTime WriteUtc, long Length, string Hash)
+    {
+        public static readonly FileStamp Missing = new(DateTime.MinValue, -1, "");
+
+        public bool Matches(FileInfo f) => f.Exists ? f.LastWriteTimeUtc == WriteUtc && f.Length == Length : Length < 0 && Hash == "";
+
+        /// <summary>The file now; <paramref name="text"/> is its contents when already known (null: read it).</summary>
+        public static FileStamp Of(string path, string? text)
         {
-            var editor = _shell.NewQuery(_connection, text, CurrentSchema);
-            editor.FilePath = path;
-            editor.IsDirty = false;
+            try
+            {
+                var f = new FileInfo(path);
+                if (!f.Exists) return Missing;
+                return new FileStamp(f.LastWriteTimeUtc, f.Length, HashOf(text ?? File.ReadAllText(path)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Missing; }
+        }
+
+        public static string HashOf(string text) =>
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
+    /// <summary>
+    /// Has the file been changed (or deleted) by something else since this tab read or wrote it? Offers to reload it,
+    /// as Workbench does. Called when the tab or the window comes to the front; asks once per change.
+    /// </summary>
+    public async Task CheckFileChangedAsync()
+    {
+        if (FilePath is not { } path || _checkingFile) return;
+        var info = new FileInfo(path);
+        if (_disk is { } known && known.Matches(info)) return;
+        _checkingFile = true;
+        try
+        {
+            var name = Path.GetFileName(path);
+            if (!info.Exists)
+            {
+                if (_disk != FileStamp.Missing)   // say so once
+                {
+                    _disk = FileStamp.Missing;
+                    IsDirty = true;   // the text now exists only here
+                    _shell.Output.Add(_connection.Name, "File changed", $"{path} has been deleted or moved. The tab keeps its text: save it to write the file again.", OutputStatus.Warning);
+                }
+                return;
+            }
+            string text;
+            try { text = await File.ReadAllTextAsync(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }   // mid-write: try next time
+            var stamp = new FileStamp(info.LastWriteTimeUtc, info.Length, FileStamp.HashOf(text));
+            var previous = _disk;
+            _disk = stamp;   // before asking: the dialog takes the focus away and gives it back
+            if (previous is null || previous.Hash == stamp.Hash) return;   // first look, or only touched
+            if (!IsDirty && Document.Text == text) return;
+            var reload = await _shell.Dialogs.ConfirmAsync("File changed",
+                IsDirty
+                    ? $"{name} has been changed outside Nidea SQL Workbench, and this tab has edits that aren't saved. Reload the file and lose the edits?"
+                    : $"{name} has been changed outside Nidea SQL Workbench. Reload it?",
+                "Reload", path);
+            if (!reload)
+            {
+                IsDirty = true;   // the tab no longer matches the file
+                return;
+            }
+            // the file may have changed again while the question was up
+            if (!_disk.Matches(new FileInfo(path)))
+            {
+                try { text = await File.ReadAllTextAsync(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            var caret = View?.CaretOffset ?? 0;
+            Document.Text = text;   // one undo step: Ctrl+Z gets the old text back
+            SetFile(path, text);
+            if (View is { } v) v.CaretOffset = Math.Min(caret, Document.TextLength);
+        }
+        finally
+        {
+            _checkingFile = false;
         }
     }
 
@@ -631,14 +723,25 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             await SaveAs();
             return;
         }
-        if (await WriteAsync(FilePath)) IsDirty = false;
+        // don't silently overwrite changes something else made since this tab read the file
+        var path = FilePath;
+        if (_disk is { } known && !known.Matches(new FileInfo(path)))
+        {
+            var now = FileStamp.Of(path, null);
+            if (now.Hash != known.Hash && now.Length >= 0 &&
+                !await _shell.Dialogs.ConfirmAsync("File changed", $"{Path.GetFileName(path)} has been changed outside Nidea SQL Workbench since it was opened. Overwrite it with this tab's text?", "Overwrite", path))
+                return;
+        }
+        await WriteAsync(path);
     }
 
     private async Task<bool> WriteAsync(string path)
     {
         try
         {
-            await File.WriteAllTextAsync(path, Document.Text);
+            var text = Document.Text;
+            await File.WriteAllTextAsync(path, text);
+            SetFile(path, text);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -652,9 +755,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     private async Task SaveAs()
     {
         var path = await _shell.Dialogs.PickSaveFileAsync("Save SQL Script", (FilePath is null ? _baseTitle : Path.GetFileName(FilePath)) + ".sql", ("SQL scripts", ["*.sql"]));
-        if (path is null || !await WriteAsync(path)) return;
-        FilePath = path;
-        IsDirty = false;
+        if (path is not null) await WriteAsync(path);
     }
 
     public override async Task<bool> ConfirmCloseAsync()

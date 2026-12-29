@@ -60,9 +60,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         var path = await _shell.Dialogs.PickOpenFileAsync("Open SQL Script", ("SQL scripts", ["*.sql"]), ("All files", ["*"]));
         if (path is null) return;
-        var editor = _shell.NewQuery(c, await File.ReadAllTextAsync(path), ActiveEditor?.CurrentSchema);
-        editor.FilePath = path;
-        editor.IsDirty = false;
+        string text;
+        try { text = await File.ReadAllTextAsync(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await _shell.Dialogs.ShowErrorAsync("Open SQL Script", $"Couldn't read {path}:\n{e.Message}");
+            return;
+        }
+        _shell.NewQuery(c, text, ActiveEditor?.CurrentSchema).SetFile(path, text);
     }
 
     [RelayCommand]

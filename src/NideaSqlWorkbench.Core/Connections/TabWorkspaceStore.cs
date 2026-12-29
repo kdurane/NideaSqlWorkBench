@@ -10,6 +10,8 @@ public sealed record SavedTab
     public string? FilePath { get; init; }
     /// <summary>The text differs from the file (so it's restored as edited, not re-read).</summary>
     public bool IsDirty { get; init; }
+    /// <summary>Hash of the file as it was last read or written, so an edited tab can tell next time if the file changed.</summary>
+    public string? FileHash { get; init; }
     /// <summary>An untitled tab whose text the app wrote (Select Rows...) and nobody has edited: closes without asking.</summary>
     public bool Generated { get; init; }
     /// <summary>A Select Rows tab: a throwaway query, closes without asking even after edits.</summary>

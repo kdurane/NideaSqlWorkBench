@@ -62,6 +62,11 @@ public partial class App : Application
             LayoutStore.Reset();
         var shell = provider.GetRequiredService<Shell>();
         WireErrorHandling(shell);
+        // coming back to the app (main or a torn-off tab's window): has the active tab's file changed meanwhile?
+        Window.IsActiveProperty.Changed.AddClassHandler<Window>((w, e) =>
+        {
+            if (e.NewValue is true) shell.CheckActiveFile();
+        });
         shell.HomeFactory = () => new HomeViewModel(shell);
         shell.AutoSaver = new TabAutoSaver(shell, settings);
         SqlEditorViewModel.Navigator = provider.GetRequiredService<NavigatorViewModel>();
