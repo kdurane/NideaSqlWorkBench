@@ -47,10 +47,13 @@ public sealed record DumpProgress(string Schema, string Object, long Rows, long 
 /// version comments that set and restore session variables, DROP/CREATE, extended INSERTs, routines and triggers in
 /// DELIMITER blocks. Uses its own connection, reading tables in one consistent snapshot. A folder dump is laid out as
 /// Workbench's "dump project folder": schema_table.sql per table, schema_routines.sql for views, routines and events.
+/// Everything is written as name.sql.partial and takes its real name only once the whole dump is done: a dump that
+/// fails or is cancelled leaves no file that looks complete, and an earlier dump of that name stays as it was.
 /// </summary>
 public sealed class DumpWriter(DbEndpoint endpoint)
 {
-    public async Task WriteAsync(DumpOptions options, IProgress<DumpProgress>? progress, CancellationToken ct)
+    /// <returns>What this account couldn't read and so isn't in the dump (also noted in the file); empty if all of it is.</returns>
+    public async Task<IReadOnlyList<string>> WriteAsync(DumpOptions options, IProgress<DumpProgress>? progress, CancellationToken ct)
     {
         await endpoint.PrepareAsync(ct);
         var cs = endpoint.Build("");
@@ -95,10 +98,20 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             return Path.Combine(options.OutputPath, candidate + ".sql" + (options.Compress ? ".gz" : ""));
         }
 
+        var files = new List<DumpFile>();
+        Task<DumpFile> OpenAsync(string path) => DumpFile.OpenAsync(path, options.Compress, conn.ServerVersion, files.Add);
+        var missing = new List<string>();
+        async Task Missing(DumpFile? file, string what)
+        {
+            missing.Add(what);
+            if (file is not null) await file.WriteAsync($"-- NOT INCLUDED: {what.ReplaceLineEndings(" ")}\n\n");
+        }
+
         if (options.SeparateFiles) Directory.CreateDirectory(options.OutputPath);
-        DumpFile? single = options.SeparateFiles ? null : await DumpFile.OpenAsync(options.OutputPath, options.Compress, conn.ServerVersion, ct);
         try
         {
+            var single = options.SeparateFiles ? null : await OpenAsync(options.OutputPath);
+            var grants = options.IncludeStructure ? await GrantsAsync(conn, ct) : [];
             foreach (var schema in options.Objects.Keys)
             {
                 var items = plan.Where(p => p.Schema == schema).ToList();
@@ -107,6 +120,8 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                 var routinesFile = Safe($"{schema}_routines");
                 usedNames.Add(routinesFile);
                 if (single is not null) await WriteSchemaHeaderAsync(conn, single, schema, options, ct);
+                foreach (var kind in HiddenKinds(grants, schema, options))
+                    await Missing(single, $"{schema}: this account may not see all {kind} (it lacks the privilege), so any it can't see are missing");
 
                 // tables first; views, routines and events after them (views may use tables, functions and each other)
                 var views = new List<string>();
@@ -118,48 +133,60 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                     var data = WantsData(schema, item.Name);
                     var triggers = options.IncludeTriggers && options.IncludeStructure;
                     if (!options.IncludeStructure && !data && !triggers) continue;
-                    var file = single ?? await DumpFile.OpenAsync(FileFor($"{schema}_{item.Name}"), options.Compress, conn.ServerVersion, ct);
-                    try
-                    {
-                        if (single is null) await WriteSchemaHeaderAsync(conn, file, schema, options, ct);
-                        progress?.Report(new DumpProgress(schema, item.Name, rowsDone, totalRows, index, plan.Count, file.Bytes));
-                        if (options.IncludeStructure) await WriteTableStructureAsync(conn, file, schema, item.Name, options, ct);
-                        if (data)
-                            rowsDone = await WriteTableDataAsync(conn, file, schema, item.Name, options,
-                                n => progress?.Report(new DumpProgress(schema, item.Name, n, totalRows, index, plan.Count, file.Bytes)), rowsDone, ct);
-                        if (triggers) await WriteTriggersAsync(conn, file, schema, item.Name, options, ct);
-                    }
-                    finally
-                    {
-                        if (single is null) await file.DisposeAsync();
-                    }
+                    var file = single ?? await OpenAsync(FileFor($"{schema}_{item.Name}"));
+                    if (single is null) await WriteSchemaHeaderAsync(conn, file, schema, options, ct);
+                    progress?.Report(new DumpProgress(schema, item.Name, rowsDone, totalRows, index, plan.Count, file.Bytes));
+                    if (options.IncludeStructure) await WriteTableStructureAsync(conn, file, schema, item.Name, options, ct);
+                    if (data)
+                        rowsDone = await WriteTableDataAsync(conn, file, schema, item.Name, options,
+                            n => progress?.Report(new DumpProgress(schema, item.Name, n, totalRows, index, plan.Count, file.Bytes)), rowsDone, ct);
+                    if (triggers) await WriteTriggersAsync(conn, file, schema, item.Name, options, w => Missing(file, w), ct);
+                    if (single is null) await file.CompleteAsync();
                 }
 
                 var routines = options.IncludeStructure && options.IncludeRoutines;
                 var events = options.IncludeStructure && options.IncludeEvents;
                 if (views.Count == 0 && !routines && !events) continue;
-                var target = single ?? await DumpFile.OpenAsync(Path.Combine(options.OutputPath, routinesFile + ".sql" + (options.Compress ? ".gz" : "")), options.Compress, conn.ServerVersion, ct);
-                try
-                {
-                    if (single is null) await WriteSchemaHeaderAsync(conn, target, schema, options, ct);
-                    // routines before views: a view that calls a function can't be created until the function exists,
-                    // while a routine's body isn't checked when it's created (it may use views made after it)
-                    if (routines) await WriteRoutinesAsync(conn, target, schema, options, ct);
-                    foreach (var v in await OrderViewsAsync(conn, schema, views, ct))
-                        await WriteViewAsync(conn, target, schema, v, options, ct);
-                    if (events) await WriteEventsAsync(conn, target, schema, options, ct);
-                }
-                finally
-                {
-                    if (single is null) await target.DisposeAsync();
-                }
+                var target = single ?? await OpenAsync(Path.Combine(options.OutputPath, routinesFile + ".sql" + (options.Compress ? ".gz" : "")));
+                if (single is null) await WriteSchemaHeaderAsync(conn, target, schema, options, ct);
+                // routines before views: a view that calls a function can't be created until the function exists,
+                // while a routine's body isn't checked when it's created (it may use views made after it)
+                if (routines) await WriteRoutinesAsync(conn, target, schema, options, w => Missing(target, w), ct);
+                foreach (var v in await OrderViewsAsync(conn, schema, views, ct))
+                    await WriteViewAsync(conn, target, schema, v, options, ct);
+                if (events) await WriteEventsAsync(conn, target, schema, options, w => Missing(target, w), ct);
+                if (single is null) await target.CompleteAsync();
             }
+            if (single is not null) await single.CompleteAsync();
+            ct.ThrowIfCancellationRequested();
+            foreach (var f in files) f.TakeName();
         }
         finally
         {
-            if (single is not null) await single.DisposeAsync();
+            foreach (var f in files) await f.DisposeAsync();   // whatever didn't get its name is deleted
         }
-        if (options.SingleTransaction) await Exec(conn, "COMMIT", CancellationToken.None);
+        return missing;
+    }
+
+    /// <summary>The account's own grants (its roles' included), or none if they can't be read.</summary>
+    private static async Task<List<string>> GrantsAsync(MySqlConnection conn, CancellationToken ct)
+    {
+        try { return [.. (await Rows(conn, "SHOW GRANTS", ct)).Select(r => r[0] as string ?? "")]; }
+        catch (MySqlException) { return []; }
+    }
+
+    /// <summary>
+    /// The kinds of object the account may not see all of. The server doesn't say: without the privilege they're just
+    /// not listed, and the dump would look complete.
+    /// </summary>
+    private static IEnumerable<string> HiddenKinds(List<string> grants, string schema, DumpOptions o)
+    {
+        if (grants.Count == 0) yield break;
+        if (o.IncludeTriggers && !GrantSql.Covers(grants, schema, "TRIGGER")) yield return "triggers";
+        if (o.IncludeEvents && !GrantSql.Covers(grants, schema, "EVENT")) yield return "events";
+        if (o.IncludeRoutines && !GrantSql.Covers(grants, schema, "EXECUTE", "CREATE ROUTINE", "ALTER ROUTINE", "SHOW CREATE ROUTINE")
+            && !GrantSql.Covers(grants, "mysql", "SELECT") && !grants.Any(g => g.Contains(" ON `mysql`.`proc` ", StringComparison.OrdinalIgnoreCase)))
+            yield return "procedures and functions";
     }
 
     private static string Definer(string create, DumpOptions o) => o.StripDefiners ? SqlNames.StripDefiner(create) : create;
@@ -281,7 +308,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
         return rowsBefore + rows;
     }
 
-    private static async Task WriteTriggersAsync(MySqlConnection conn, DumpFile f, string schema, string table, DumpOptions o, CancellationToken ct)
+    private static async Task WriteTriggersAsync(MySqlConnection conn, DumpFile f, string schema, string table, DumpOptions o, Func<string, Task> missing, CancellationToken ct)
     {
         var triggers = await Rows(conn, "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = @s AND EVENT_OBJECT_TABLE = @t ORDER BY ACTION_ORDER",
             ct, ("@s", schema), ("@t", table));
@@ -289,8 +316,12 @@ public sealed class DumpWriter(DbEndpoint endpoint)
         {
             var name = (string)t[0]!;
             var create = await Rows(conn, $"SHOW CREATE TRIGGER {SqlQuote.Qualified(schema, name)}", ct);
-            if (create.Count == 0) continue;
-            await f.WriteAsync(WithSqlMode(create[0][1] as string, null, $"DELIMITER ;;\n/*!50003 {Definer(create[0][2] as string ?? "", o)} */;;\nDELIMITER ;\n"));
+            if (create.Count == 0 || create[0][2] is not string body)
+            {
+                await missing($"trigger {schema}.{name}: its definition can't be read");
+                continue;
+            }
+            await f.WriteAsync(WithSqlMode(create[0][1] as string, null, $"DELIMITER ;;\n{Definer(body, o)}\n;;\nDELIMITER ;\n"));
         }
     }
 
@@ -298,6 +329,8 @@ public sealed class DumpWriter(DbEndpoint endpoint)
     /// Routines, triggers and events keep the sql_mode (events also the time zone) they were created with, and it
     /// changes what they do (PIPES_AS_CONCAT turns || into concatenation, strict modes make bad values errors):
     /// set it around the CREATE as mysqldump does, or the restore would recreate them with the dump's own mode.
+    /// What ends the statement goes on a line of its own: a body may end in a "-- comment", which would swallow it.
+    /// No /*!50003 ... */ around the CREATE: the mariadb client cuts it short at a /* comment */ in the body.
     /// </summary>
     private static string WithSqlMode(string? sqlMode, string? timeZone, string create)
     {
@@ -345,7 +378,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
         await f.WriteAsync($"/*!50001 {Definer(SqlNames.StripSchema(create[0][1] as string ?? "", schema), o)} */;\n\n");
     }
 
-    private static async Task WriteRoutinesAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, CancellationToken ct)
+    private static async Task WriteRoutinesAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, Func<string, Task> missing, CancellationToken ct)
     {
         var routines = await Rows(conn, "SELECT ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = @s ORDER BY ROUTINE_TYPE, ROUTINE_NAME", ct, ("@s", schema));
         if (routines.Count == 0) return;
@@ -355,13 +388,17 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             var name = (string)r[0]!;
             var type = (string)r[1]!;
             var create = await Rows(conn, $"SHOW CREATE {type} {SqlQuote.Qualified(schema, name)}", ct);
-            if (create.Count == 0 || create[0][2] is not string body) continue;   // body is NULL without privileges
+            if (create.Count == 0 || create[0][2] is not string body)   // NULL without privileges
+            {
+                await missing($"{type.ToLowerInvariant()} {schema}.{name}: this account isn't allowed to read its definition");
+                continue;
+            }
             if (o.AddDropStatements) await f.WriteAsync($"/*!50003 DROP {type} IF EXISTS {SqlQuote.Identifier(name)} */;\n");
-            await f.WriteAsync(WithSqlMode(create[0][1] as string, null, $"DELIMITER ;;\n{Definer(body, o)} ;;\nDELIMITER ;\n"));
+            await f.WriteAsync(WithSqlMode(create[0][1] as string, null, $"DELIMITER ;;\n{Definer(body, o)}\n;;\nDELIMITER ;\n"));
         }
     }
 
-    private static async Task WriteEventsAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, CancellationToken ct)
+    private static async Task WriteEventsAsync(MySqlConnection conn, DumpFile f, string schema, DumpOptions o, Func<string, Task> missing, CancellationToken ct)
     {
         var events = await Rows(conn, "SELECT EVENT_NAME FROM information_schema.EVENTS WHERE EVENT_SCHEMA = @s ORDER BY EVENT_NAME", ct, ("@s", schema));
         if (events.Count == 0) return;
@@ -370,22 +407,33 @@ public sealed class DumpWriter(DbEndpoint endpoint)
         {
             var name = (string)e[0]!;
             var create = await Rows(conn, $"SHOW CREATE EVENT {SqlQuote.Qualified(schema, name)}", ct);
-            if (create.Count == 0) continue;
+            if (create.Count == 0 || create[0][3] is not string body)
+            {
+                await missing($"event {schema}.{name}: its definition can't be read");
+                continue;
+            }
             if (o.AddDropStatements) await f.WriteAsync($"/*!50106 DROP EVENT IF EXISTS {SqlQuote.Identifier(name)} */;\n");
             await f.WriteAsync(WithSqlMode(create[0][1] as string, create[0][2] as string,
-                $"DELIMITER ;;\n/*!50106 {Definer(create[0][3] as string ?? "", o)} */ ;;\nDELIMITER ;\n"));
+                $"DELIMITER ;;\n{Definer(body, o)}\n;;\nDELIMITER ;\n"));
         }
     }
 
-    /// <summary>One output file with mysqldump's header and footer.</summary>
+    /// <summary>
+    /// One output file with mysqldump's header and footer, written as path.partial: <see cref="CompleteAsync"/> ends it,
+    /// <see cref="TakeName"/> gives it its real name. Disposed without that, it's deleted.
+    /// </summary>
     private sealed class DumpFile : IAsyncDisposable
     {
         private readonly Stream _stream;
         private readonly CountingStream _counter;
         private readonly StreamWriter _writer;
+        private readonly string _path;
+        private string PartialPath => _path + ".partial";
+        private bool _closed, _named;
 
-        private DumpFile(Stream stream, CountingStream counter)
+        private DumpFile(string path, Stream stream, CountingStream counter)
         {
+            _path = path;
             _stream = stream;
             _counter = counter;
             _writer = new StreamWriter(stream, new UTF8Encoding(false), 1 << 16);
@@ -393,14 +441,15 @@ public sealed class DumpWriter(DbEndpoint endpoint)
 
         public long Bytes => _counter.Count;
 
-        public static async Task<DumpFile> OpenAsync(string path, bool compress, string serverVersion, CancellationToken ct)
+        public static async Task<DumpFile> OpenAsync(string path, bool compress, string serverVersion, Action<DumpFile> opened)
         {
             var dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+            var fs = new FileStream(path + ".partial", FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
             var counter = new CountingStream(fs);
             Stream s = compress ? new GZipStream(counter, CompressionLevel.Fastest) : counter;
-            var f = new DumpFile(s, counter);
+            var f = new DumpFile(path, s, counter);
+            opened(f);
             await f.WriteAsync($"""
                 -- Nidea SQL Workbench dump
                 -- Server version: {serverVersion}
@@ -419,13 +468,13 @@ public sealed class DumpWriter(DbEndpoint endpoint)
 
 
                 """);
-            _ = ct;
             return f;
         }
 
         public Task WriteAsync(string text) => _writer.WriteAsync(text);
 
-        public async ValueTask DisposeAsync()
+        /// <summary>Writes the footer and closes the file.</summary>
+        public async Task CompleteAsync()
         {
             await _writer.WriteAsync("""
                 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
@@ -443,6 +492,28 @@ public sealed class DumpWriter(DbEndpoint endpoint)
             await _writer.FlushAsync();
             await _writer.DisposeAsync();
             await _stream.DisposeAsync();
+            _closed = true;
+        }
+
+        public void TakeName()
+        {
+            File.Move(PartialPath, _path, overwrite: true);
+            _named = true;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_named) return;
+            try
+            {
+                if (!_closed) await _writer.DisposeAsync();
+            }
+            catch (IOException) { /* disk full: that's already the error being reported */ }
+            finally
+            {
+                try { File.Delete(PartialPath); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 }

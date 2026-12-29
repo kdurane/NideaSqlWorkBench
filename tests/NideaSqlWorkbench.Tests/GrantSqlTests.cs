@@ -49,4 +49,16 @@ public class GrantSqlTests
         Assert.Equal(["REVOKE ALL PRIVILEGES ON `s`.* FROM 'u'@'%'", "GRANT SELECT, INSERT ON `s`.* TO 'u'@'%' WITH GRANT OPTION", "GRANT SELECT ON `t`.* TO 'u'@'%'"],
             GrantSql.SchemaChanges(Acc, cur, want));
     }
+
+    [Theory]
+    [InlineData("GRANT ALL PRIVILEGES ON *.* TO `root`@`%` WITH GRANT OPTION", true)]
+    [InlineData("GRANT SELECT, TRIGGER, EVENT ON *.* TO `u`@`%` IDENTIFIED BY PASSWORD '*AB'", true)]
+    [InlineData("GRANT SELECT, TRIGGER ON `my\\_shop`.* TO `u`@`%`", true)]
+    [InlineData("GRANT TRIGGER ON `my%`.* TO `u`@`%`", true)]
+    [InlineData("GRANT TRIGGER ON `my\\_sho`.* TO `u`@`%`", false)]
+    [InlineData("GRANT TRIGGER ON `my_shop`.`t` TO `u`@`%`", false)]
+    [InlineData("GRANT SELECT, EVENT ON `my_shop`.* TO `u`@`%`", false)]
+    [InlineData("GRANT `trigger` TO `u`@`%`", false)]
+    public void Covers_ReadsShowGrants(string grant, bool covered) =>
+        Assert.Equal(covered, GrantSql.Covers(["GRANT USAGE ON *.* TO `u`@`%`", grant], "my_shop", "TRIGGER"));
 }

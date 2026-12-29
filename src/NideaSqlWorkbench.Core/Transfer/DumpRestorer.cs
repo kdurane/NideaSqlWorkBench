@@ -96,7 +96,7 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
                 var alone = options.ContinueOnError || text.Length >= SmallStatement || text.Contains(';');
                 if (alone || batch.Length + text.Length > BatchBytes) await Flush();
                 if (batch.Length == 0) batchLine = st.Line;
-                batch.Append(text).Append(";\n");
+                batch.Append(text).Append("\n;\n");   // on its own line: a routine may end in a "-- comment"
                 batchCount++;
                 if (alone) await Flush();
 

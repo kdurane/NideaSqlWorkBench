@@ -232,22 +232,27 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
         try
         {
             var writer = new DumpWriter(Conn.Endpoint);
-            await Task.Run(() => writer.WriteAsync(options, progress, _cts.Token));
+            var missing = await Task.Run(() => writer.WriteAsync(options, progress, _cts.Token));
             Progress = 100;
             Status = $"Export finished in {ValueFormatter.FormatDuration(sw.Elapsed)}";
-            entry.Status = OutputStatus.Ok;
+            if (missing.Count > 0)
+            {
+                Status += ", but parts are or may be MISSING: see below";
+                Log = "Not in this export:\n" + string.Join("\n", missing) + "\n";
+            }
+            entry.Status = missing.Count > 0 ? OutputStatus.Warning : OutputStatus.Ok;
             entry.Message = Status;
         }
         catch (OperationCanceledException)
         {
-            Status = "Cancelled";
+            Status = "Cancelled: nothing was exported";
             entry.Status = OutputStatus.Warning;
-            entry.Message = "Cancelled";
+            entry.Message = Status;
         }
         catch (Exception e)
         {
             Status = "Failed: " + e.Message;
-            Log += e.Message + "\n";
+            Log += e.Message + "\nNothing was exported; files from an earlier export are as they were.\n";
             entry.Status = OutputStatus.Error;
             entry.Message = e.Message;
         }

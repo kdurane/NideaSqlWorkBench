@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace NideaSqlWorkbench.Core.Sql;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace NideaSqlWorkbench.Core.Sql;
 /// from the schema list is escaped (GRANT ON `my_db` would also cover `myXdb`). Grants read back from the server keep
 /// the stored pattern, so they're revoked exactly as they are.
 /// </summary>
-public static class GrantSql
+public static partial class GrantSql
 {
     /// <summary>The GRANTEE value in information_schema: 'user'@'host', with quotes inside left as they are.</summary>
     public static string Grantee(string user, string host) => $"'{user}'@'{host}'";
@@ -65,6 +67,34 @@ public static class GrantSql
             sql.Add(Grant(pattern, want, account));
         }
         return sql;
+    }
+
+    /// <summary>
+    /// Whether SHOW GRANTS lines give any of these privileges on the whole schema (on *.* or a pattern matching it).
+    /// </summary>
+    public static bool Covers(IEnumerable<string> grants, string schema, params string[] privileges) => grants.Any(g =>
+    {
+        var m = GrantLine().Match(g);
+        if (!m.Success) return false;
+        var on = m.Groups[2].Value;
+        if (on != "*" && !MatchesPattern(schema, on[1..^1].Replace("``", "`"))) return false;
+        return m.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries)
+            .Any(p => p.Equals("ALL PRIVILEGES", StringComparison.OrdinalIgnoreCase) || privileges.Contains(p, StringComparer.OrdinalIgnoreCase));
+    });
+
+    [GeneratedRegex(@"^GRANT\s+(.+?)\s+ON\s+(\*|`(?:[^`]|``)+`)\.\*\s+TO\s", RegexOptions.IgnoreCase)]
+    private static partial Regex GrantLine();
+
+    /// <summary>A schema name against a grant's pattern ('_' and '%' wildcards, '\' before a literal one).</summary>
+    private static bool MatchesPattern(string schema, string pattern)
+    {
+        var re = new System.Text.StringBuilder("^");
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            if (pattern[i] == '\\' && i + 1 < pattern.Length) re.Append(Regex.Escape(pattern[++i].ToString()));
+            else re.Append(pattern[i] switch { '_' => ".", '%' => ".*", var c => Regex.Escape(c.ToString()) });
+        }
+        return Regex.IsMatch(schema, re.Append('$').ToString(), RegexOptions.IgnoreCase | RegexOptions.Singleline);
     }
 
     public static string Grant(string pattern, IEnumerable<string> privileges, string account)
