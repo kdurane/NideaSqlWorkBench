@@ -11,7 +11,7 @@ public static class ValueFormatter
     {
         null => "NULL",
         string s => s,
-        byte[] b => b.Length <= 32 && b.Length > 0 ? "0x" + Convert.ToHexString(b) : $"BLOB {FormatSize(b.Length)}",
+        byte[] b => ShowsContent(b) ? "0x" + Convert.ToHexString(b) : $"BLOB {FormatSize(b.Length)}",
         DateTime d => d.TimeOfDay == TimeSpan.Zero && d.Kind == DateTimeKind.Unspecified
             ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == "0001-01-01" ? "0000-00-00" : SqlQuote.FormatDateTime(d)
             : SqlQuote.FormatDateTime(d),
@@ -25,6 +25,9 @@ public static class ValueFormatter
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString() ?? "",
     };
+
+    /// <summary>Whether <see cref="Format"/> gives the bytes themselves (hex), not just their size.</summary>
+    public static bool ShowsContent(byte[] b) => b.Length is > 0 and <= 32;
 
     /// <summary>The full value as text for viewers and exports (blobs as text when they're valid UTF-8, else hex).</summary>
     public static string FormatFull(object? value)

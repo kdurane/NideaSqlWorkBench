@@ -126,6 +126,9 @@ public sealed class DataGridView : Grid
 
     public event Action? CurrentCellChanged;
 
+    /// <summary>The user started editing a cell that can't be edited in place (<see cref="IGridSource.CanEditInCell"/>).</summary>
+    public event Action? EditInWindow;
+
     internal void RaiseCurrentCellChanged() => CurrentCellChanged?.Invoke();
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -222,6 +225,12 @@ public sealed class DataGridView : Grid
         if (src is null || !src.CanEdit || CurrentRow < 0 || CurrentColumn < 0) return;
         if (src.GetRowState(CurrentRow) == GridRowState.Deleted) return;
         _canvas.EnsureVisible(CurrentRow, CurrentColumn);
+        if (!src.CanEditInCell(CurrentRow, CurrentColumn))
+        {
+            // once the click or key that asked for it is over
+            Dispatcher.UIThread.Post(() => EditInWindow?.Invoke(), DispatcherPriority.Background);
+            return;
+        }
         _editKey = src.RowKey(CurrentRow);
         _editColumn = CurrentColumn;
         var value = src.GetValue(CurrentRow, CurrentColumn);

@@ -363,6 +363,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         {
             errors++;
             _shell.Output.Add(_connection.Name, "Run", e.Message, OutputStatus.Error);
+            if (e is SessionLostException) await _shell.Dialogs.ShowErrorAsync("Nothing was run", e.Message);
         }
         finally
         {
@@ -431,7 +432,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         // kept for a reconnect, so the session matches the toolbar
         session.SessionSetup.RemoveAll(s => s.StartsWith("SET autocommit", StringComparison.Ordinal));
         if (!on) session.SessionSetup.Add("SET autocommit = 0");
-        await RunSimpleAsync(session, $"SET autocommit = {(on ? 1 : 0)}");
+        await RunSimpleAsync(session, $"SET autocommit = {(on ? 1 : 0)}", needsState: false);
     }
 
     [RelayCommand]
@@ -446,16 +447,17 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         if (await SessionAsync() is { } session) await RunSimpleAsync(session, "ROLLBACK");
     }
 
-    private async Task RunSimpleAsync(DbSession session, string sql)
+    private async Task RunSimpleAsync(DbSession session, string sql, bool needsState = true)
     {
         try
         {
-            await session.ExecuteAsync(sql);
+            await session.ExecuteForUserAsync(sql, needsState);
             _shell.Output.Add(_connection.Name, sql, "OK", OutputStatus.Ok);
         }
         catch (Exception e)
         {
             _shell.Output.Add(_connection.Name, sql, e.Message, OutputStatus.Error);
+            if (e is SessionLostException) await _shell.Dialogs.ShowErrorAsync($"{sql} wasn't run", e.Message);
         }
     }
 
@@ -482,6 +484,14 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         var changes = result.Data.GenerateChanges();
         if (changes.Count == 0 || await SessionAsync() is not { } session) return;
+        // what's typed from here on wouldn't be in these statements, yet would count as saved with them
+        result.Data.IsSaving = true;
+        try { await ApplyChangesAsync(result, changes, session); }
+        finally { result.Data.IsSaving = false; }
+    }
+
+    private async Task ApplyChangesAsync(ResultSetViewModel result, List<EditableResult.Change> changes, DbSession session)
+    {
         var script = string.Join(";\n", changes.Select(c => c.Sql)) + ";";
         // MyISAM, Aria, MEMORY...: a ROLLBACK doesn't undo what already ran there, so a failure part way leaves part saved
         var engine = await NonTransactionalEngineAsync(session, result.Data.Schema, result.Data.Table!);
@@ -506,10 +516,11 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
                 }
                 // A transaction the user started here (START TRANSACTION, or autocommit off with changes made) must not
                 // be committed behind their back, which starting our own would do: the edits join it under a savepoint
-                // (undone alone if one fails), and the user's COMMIT keeps them.
+                // (undone alone if one fails), and the user's COMMIT keeps them. With autocommit off that holds even with
+                // none open yet: the edits open one.
                 try
                 {
-                    await using var probe = new MySqlCommand("SELECT @@in_transaction", conn);   // MariaDB only
+                    await using var probe = new MySqlCommand("SELECT @@in_transaction OR NOT @@autocommit", conn);   // MariaDB only
                     inUserTransaction = Convert.ToInt64(await probe.ExecuteScalarAsync() ?? 0) == 1;
                 }
                 catch (MySqlException) { inUserTransaction = !AutoCommit; }

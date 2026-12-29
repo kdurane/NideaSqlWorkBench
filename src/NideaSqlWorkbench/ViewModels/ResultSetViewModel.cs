@@ -71,7 +71,7 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     public partial string Status { get; set; } = "";
 
     public string ReadOnlyReason => Data.ReadOnlyReason ?? "";
-    public bool IsReadOnly => !Data.CanEdit;
+    public bool IsReadOnly => Data.ReadOnlyReason is not null;
     public string RowCountText => _view.Length == Data.Rows.Count ? $"{Data.Rows.Count} rows" : $"{_view.Length} of {Data.Rows.Count} rows";
     public string Timing => $"{ValueFormatter.FormatDuration(Result.Duration)} / {ValueFormatter.FormatDuration(Result.FetchDuration)}";
 
@@ -155,6 +155,9 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
 
     public bool IsCellModified(int row, int column) => RowAt(row).Modified[column];
     public bool CanEdit => Data.CanEdit;
+
+    /// <summary>Not a blob shown as "BLOB 2 KiB": editing that text would save it in place of the content.</summary>
+    public bool CanEditInCell(int row, int column) => GetValue(row, column) is not byte[] b || ValueFormatter.ShowsContent(b);
 
     public bool TrySetValue(int row, int column, string? text) => TrySetValue(RowAt(row), column, text);
 

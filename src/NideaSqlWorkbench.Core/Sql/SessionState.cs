@@ -7,7 +7,8 @@ namespace NideaSqlWorkbench.Core.Sql;
 /// </summary>
 public static class SessionState
 {
-    public static bool LeavesState(SqlStatement statement, bool autoCommitOff = false)
+    /// <param name="transactions">Count statements that open a transaction (false where the server says whether one is open).</param>
+    public static bool LeavesState(SqlStatement statement, bool autoCommitOff = false, bool transactions = true)
     {
         var text = statement.Text;
         var tokens = SqlLexer.Tokenize(text).Where(t => !t.IsTrivia).ToList();
@@ -24,15 +25,15 @@ public static class SessionState
                 return true;
             case "CREATE":
                 return Word(1) == "TEMPORARY" || (Word(1) == "OR" && Word(2) == "REPLACE" && Word(3) == "TEMPORARY");
-            case "START" when Word(1) == "TRANSACTION":
+            case "START" when transactions && Word(1) == "TRANSACTION":
             case "LOCK":
             case "XA":
             case "PREPARE":
                 return true;
-            case "BEGIN":
+            case "BEGIN" when transactions:
                 // BEGIN / BEGIN WORK start a transaction; BEGIN NOT ATOMIC is a compound statement
                 return tokens.Count == 1 || (tokens.Count == 2 && Word(1) == "WORK");
-            case "INSERT" or "UPDATE" or "DELETE" or "REPLACE" when autoCommitOff:
+            case "INSERT" or "UPDATE" or "DELETE" or "REPLACE" when autoCommitOff && transactions:
                 return true;
         }
 

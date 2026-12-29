@@ -40,6 +40,38 @@ public class EditableResultTests
         Assert.False(e.HasChanges);
     }
 
+    [Theory]
+    [InlineData("a'")]
+    [InlineData("'a")]
+    [InlineData("'a'")]
+    public void QuoteAtTheEndIsAnEdit(string typed)
+    {
+        var e = new EditableResult(Result(), "shop");
+        e.SetValue(e.Rows[0], 1, typed);
+        Assert.Equal([$"UPDATE `shop`.`t` SET `name` = '{typed.Replace("'", "''")}' WHERE `id` = 1 LIMIT 1"], e.GenerateStatements());
+        e.SetValue(e.Rows[0], 1, "a");
+        Assert.False(e.HasChanges);
+    }
+
+    [Fact]
+    public void NoEditsWhileSaving()
+    {
+        var e = new EditableResult(Result(), "shop");
+        e.SetValue(e.Rows[0], 1, "x");
+        e.IsSaving = true;
+        e.SetValue(e.Rows[1], 1, "y");
+        e.Delete(e.Rows[1]);
+        e.AddRow();
+        e.Revert();
+        e.AcceptChanges([]);
+        e.IsSaving = false;
+        Assert.Equal(2, e.Rows.Count);
+        Assert.Equal("x", e.Rows[0].Current[1]);
+        Assert.Equal("b'c", e.Rows[1].Current[1]);
+        e.SetValue(e.Rows[1], 1, "y");
+        Assert.True(e.HasChanges);
+    }
+
     [Fact]
     public void SelfJoinIsReadOnly()
     {

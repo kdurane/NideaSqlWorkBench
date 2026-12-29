@@ -74,8 +74,25 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
     // a script run here left something in the session that a reconnect loses (see SessionState)
     private bool _hasState;
 
-    // Called holding the gate.
-    private async Task EnsureOpenAsync(CancellationToken ct)
+    // the server has a transaction open in this session, as of the last script (MariaDB only: it says so)
+    private bool _inTransaction;
+    // what a reconnect lost, until the user has been told by refusing to run something (see EnsureOpenAsync)
+    private string? _lost;
+
+    /// <summary>Called holding the gate.</summary>
+    /// <param name="needsState">
+    /// It's the user's own work, which may count on what earlier statements set up. If a reconnect lost that, it isn't
+    /// run, once: the rest of a lost transaction would otherwise be committed statement by statement, with no ROLLBACK.
+    /// </param>
+    private async Task EnsureOpenAsync(CancellationToken ct, bool needsState = false)
+    {
+        await EnsureConnectedAsync(ct);
+        if (!needsState || _lost is not { } lost) return;
+        _lost = null;
+        throw new SessionLostException(lost);
+    }
+
+    private async Task EnsureConnectedAsync(CancellationToken ct)
     {
         if (_connection is { State: ConnectionState.Open })
         {
@@ -86,6 +103,7 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         }
         // reconnect after a dropped connection (server restart, idle timeout)
         var wasOpen = _connection is not null;
+        var hadTransaction = _inTransaction;
         var schema = CurrentSchema;
         if (_connection is not null)
         {
@@ -105,7 +123,13 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
             await ExecuteNonQueryRawAsync("USE " + SqlQuote.Identifier(schema), ct);
             await RefreshSchemaAsync(ct);
         }
-        var lost = _hasState;
+        var lost = _hasState || hadTransaction;
+        if (lost)
+            _lost = hadTransaction
+                ? "The connection had dropped, and the server rolled back the transaction that was open: its changes are gone. " +
+                  "Nothing was run just now. Check your data, then start again from the beginning of the transaction."
+                : "The connection had dropped, and what earlier statements set up went with it (variables, temporary tables, locks, any open transaction). " +
+                  "Nothing was run just now. Set those up again if you need them, then run it again.";
         _hasState = false;
         if (wasOpen) Reconnected?.Invoke(lost);
     }
@@ -114,18 +138,26 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
     {
         // the sql_mode too: a script may have SET it, and NO_BACKSLASH_ESCAPES changes where its strings end
         string? db;
-        await using (var cmd = new MySqlCommand("SELECT DATABASE(), @@SESSION.sql_mode", Conn))
+        await using (var cmd = new MySqlCommand("SELECT DATABASE(), @@SESSION.sql_mode" + (IsMariaDb ? ", @@in_transaction" : ""), Conn))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
             await r.ReadAsync(ct);
             db = r.IsDBNull(0) ? null : r.GetString(0);
             NoBackslashEscapes = !r.IsDBNull(1) && r.GetString(1).Contains("NO_BACKSLASH_ESCAPES", StringComparison.OrdinalIgnoreCase);
+            _inTransaction = r.FieldCount > 2 && Convert.ToInt64(r.GetValue(2)) != 0;
         }
         if (db != CurrentSchema)
         {
             CurrentSchema = db;
             SchemaChanged?.Invoke(db);
         }
+    }
+
+    // After something that succeeded: a connection lost only now mustn't make it look as if it (a COMMIT) had failed.
+    private async Task RefreshAfterAsync()
+    {
+        try { await RefreshSchemaAsync(CancellationToken.None); }
+        catch (Exception e) when (e is MySqlException or InvalidOperationException or IOException or System.Net.Sockets.SocketException) { }
     }
 
     public async Task UseSchemaAsync(string schema, CancellationToken ct = default)
@@ -156,15 +188,19 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         await _gate.WaitAsync(ct);
         try
         {
-            await EnsureOpenAsync(ct);
+            await EnsureOpenAsync(ct, needsState: true);
             using var reg = ct.Register(() => _ = KillQueryAsync());
             for (var i = 0; i < statements.Count; i++)
             {
                 if (ct.IsCancellationRequested) break;   // Stop pressed between statements: KILL QUERY found nothing to kill
                 var results = await ExecuteOneAsync(statements[i], i, rowLimit, ct);
-                if (!_hasState && results.All(r => r.Error is null)
-                    && SessionState.LeavesState(statements[i], SessionSetup.Contains("SET autocommit = 0")))
-                    _hasState = true;
+                if (results.All(r => r.Error is null))
+                {
+                    var autoCommitOff = SessionSetup.Contains("SET autocommit = 0");
+                    _hasState = _hasState || SessionState.LeavesState(statements[i], autoCommitOff, transactions: !IsMariaDb);
+                    // until the server is asked below, in case the connection goes before that
+                    _inTransaction = _inTransaction || (IsMariaDb && SessionState.LeavesState(statements[i], autoCommitOff) && !SessionState.LeavesState(statements[i], autoCommitOff, transactions: false));
+                }
                 foreach (var r in results) onResult(r);
                 if (results.Any(r => r.Error is not null) && (!continueOnError || ct.IsCancellationRequested))
                     break;
@@ -421,14 +457,33 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         return rows.Count > 0 && rows[0].Length > 0 ? rows[0][0] : null;
     }
 
-    /// <summary>Runs work holding the session's gate with direct access to the connection (transactions, bulk copy).</summary>
+    /// <summary>Runs a statement of the user's that depends on or changes the transaction (COMMIT, ROLLBACK, SET autocommit).</summary>
+    /// <param name="needsState">Don't run it if a reconnect lost the transaction (<see cref="SessionLostException"/>).</param>
+    public async Task ExecuteForUserAsync(string sql, bool needsState, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await EnsureOpenAsync(ct, needsState);
+            await ExecuteNonQueryRawAsync(sql, ct);
+            await RefreshAfterAsync();
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>
+    /// Runs the user's work (saving grid edits) holding the session's gate, with direct access to the connection. Not run
+    /// if a reconnect lost the open transaction it would have joined (<see cref="SessionLostException"/>).
+    /// </summary>
     public async Task<T> WithConnectionAsync<T>(Func<MySqlConnection, Task<T>> work, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            await EnsureOpenAsync(ct);
-            return await work(Conn);
+            await EnsureOpenAsync(ct, needsState: true);
+            var result = await work(Conn);
+            await RefreshAfterAsync();   // it may have opened a transaction (autocommit off)
+            return result;
         }
         finally { _gate.Release(); }
     }
@@ -456,3 +511,6 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         _gate.Dispose();
     }
 }
+
+/// <summary>Something wasn't run because a dropped connection lost what it may depend on. The message says what, and what to do.</summary>
+public sealed class SessionLostException(string message) : Exception(message);

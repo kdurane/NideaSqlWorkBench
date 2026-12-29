@@ -355,6 +355,12 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
                 foreach (var c in Columns) { c.PropertyChanged -= OnColumnPropertyChanged; c.PropertyChanged += OnColumnPropertyChanged; }
             if (!_showing) ColumnsChanged();
         };
+        Indexes.CollectionChanged += (_, e) =>
+        {
+            foreach (IndexRow i in e.NewItems ?? Array.Empty<IndexRow>()) i.PropertyChanged += OnIndexPropertyChanged;
+            foreach (IndexRow i in e.OldItems ?? Array.Empty<IndexRow>()) i.PropertyChanged -= OnIndexPropertyChanged;
+            SyncUnique();
+        };
         if (table is null)
         {
             Columns.Add(new ColumnRow { Name = "id", Type = "int(11)", PrimaryKey = true, NotNull = true, AutoIncrement = true });
@@ -525,6 +531,8 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         DelayKeyWrite = def.DelayKeyWrite;
         var selectedIndex = SelectedIndex?.Name;
         _showing = true;
+        _uniqueTicked.Clear();
+        _unticked.Clear();
         Columns.Clear();
         foreach (var c in def.Columns) Columns.Add(ColumnRow.From(c, def.Indexes));
         Indexes.Clear();
@@ -651,9 +659,6 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
             if (!indexes.Any(i => i.Kind == IndexKind.Unique && i.Columns.Count == 1 && i.Columns[0].Equals(name, StringComparison.OrdinalIgnoreCase)))
                 indexes.Add(new IndexDef { Name = name + "_UNIQUE", Kind = IndexKind.Unique, Columns = [name] });
         }
-        // an index row for a single-column unique the user un-ticked goes
-        indexes.RemoveAll(i => i.Kind == IndexKind.Unique && i.Columns.Count == 1 &&
-                               cols.FirstOrDefault(c => c.Name.Trim().Equals(i.Columns[0], StringComparison.OrdinalIgnoreCase)) is { Unique: false });
         return new TableDef
         {
             Schema = Schema,
@@ -723,6 +728,61 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     private void OnColumnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (!_showing && e.PropertyName is nameof(ColumnRow.Name) or nameof(ColumnRow.PrimaryKey)) ColumnsChanged();
+        if (e.PropertyName == nameof(ColumnRow.Unique) && sender is ColumnRow c) UniqueTicked(c);
+    }
+
+    private void OnIndexPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(IndexRow.Kind) or nameof(IndexRow.Columns)) SyncUnique();
+    }
+
+    // The UQ ticks and the index list show the same thing (a unique index on just that column): whichever the user
+    // changes, the other follows. A column ticked with no such index yet gets one at Build, named after it.
+    private readonly HashSet<ColumnRow> _uniqueTicked = [];
+    // index rows taken away by unticking UQ: ticking it again puts them back as they were
+    private readonly Dictionary<ColumnRow, List<IndexRow>> _unticked = [];
+    private bool _syncingUnique;
+
+    private static bool IsUniqueOn(IndexRow i, ColumnRow c) =>
+        i.Kind == IndexKind.Unique && i.ColumnList is [var only] && only.Equals(Reference(c), StringComparison.OrdinalIgnoreCase);
+
+    private void UniqueTicked(ColumnRow c)
+    {
+        if (_showing || _syncingUnique) return;
+        _syncingUnique = true;
+        try
+        {
+            if (c.Unique)
+            {
+                if (Indexes.Any(i => IsUniqueOn(i, c))) return;
+                if (_unticked.Remove(c, out var rows)) foreach (var r in rows) Indexes.Add(r);
+                else _uniqueTicked.Add(c);
+            }
+            else
+            {
+                _uniqueTicked.Remove(c);
+                var rows = Indexes.Where(i => IsUniqueOn(i, c)).ToList();
+                if (rows.Count > 0) _unticked[c] = rows;
+                foreach (var r in rows) Indexes.Remove(r);
+            }
+        }
+        finally { _syncingUnique = false; }
+    }
+
+    private void SyncUnique()
+    {
+        if (_showing || _syncingUnique) return;
+        _syncingUnique = true;
+        try
+        {
+            foreach (var c in Columns)
+            {
+                var has = Indexes.Any(i => IsUniqueOn(i, c));
+                if (has) _uniqueTicked.Remove(c);
+                c.Unique = has || _uniqueTicked.Contains(c);
+            }
+        }
+        finally { _syncingUnique = false; }
     }
 
     private void ColumnsChanged()
@@ -861,6 +921,46 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     }
 
     /// <summary>
+    /// Runs the table's statements. An ALTER can take three (drop foreign keys, the changes, a rename), and DDL can't be
+    /// rolled back: if a later one fails, dropped keys are put back, and the error says what did and didn't change.
+    /// </summary>
+    private async Task RunTableSqlAsync(string sql)
+    {
+        var old = _original;
+        var dropped = old is null ? [] : DdlGenerator.DroppedForeignKeys(old, Build());
+        var ran = 0;
+        try
+        {
+            foreach (var st in SqlScript.Split(sql))
+            {
+                await _connection.Meta.ExecuteAsync(st.Text);
+                ran++;
+            }
+        }
+        catch (Exception e) when (ran > 0 && old is not null)
+        {
+            if (ran > 1 || dropped.Count == 0)
+            {
+                // only the rename is left: show the table as it is now, keeping the name asked for
+                var wanted = TableName;
+                await LoadTableAsync(old.Name);
+                TableName = wanted;
+                throw new InvalidOperationException($"{e.Message}\nThe other changes to {old.Name} were applied; only renaming it to {wanted.Trim()} failed.", e);
+            }
+            var names = string.Join(", ", dropped.Select(f => f.Name));
+            var restore = DdlGenerator.AddForeignKeys(old, dropped);
+            try { await _connection.Meta.ExecuteAsync(restore); }
+            catch (Exception again)
+            {
+                _original = old with { ForeignKeys = [.. old.ForeignKeys.Except(dropped)] };   // so the next Apply doesn't drop them again
+                throw new InvalidOperationException($"{e.Message}\nFOREIGN KEY {names} WAS DROPPED first and couldn't be put back ({again.Message}). " +
+                    $"Nothing else was changed. To put it back:\n{restore};", e);
+            }
+            throw new InvalidOperationException($"{e.Message}\nNothing was changed: foreign key {names}, dropped first, was put back.", e);
+        }
+    }
+
+    /// <summary>
     /// Runs the table's CREATE / ALTER, then the trigger changes one by one (each in its own session under the trigger's
     /// own sql_mode), saying what it's doing. A failure stops there: what ran stays applied, the rest stays to fix.
     /// </summary>
@@ -893,7 +993,7 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
             {
                 Status = _original is null ? $"Creating table {TableName.Trim()}…" : $"Altering table {TableName.Trim()}…";
                 entry = _shell.Output.Add(_connection.Name, tableSql, "Running…", OutputStatus.Running);
-                foreach (var st in SqlScript.Split(tableSql)) await _connection.Meta.ExecuteAsync(st.Text);
+                await RunTableSqlAsync(tableSql);
                 entry.Status = OutputStatus.Ok;
                 entry.Message = "Applied";
                 _shell.History.Add(_connection.Name, tableSql);

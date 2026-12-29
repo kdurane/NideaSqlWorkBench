@@ -19,6 +19,8 @@ public interface IGridSource
     bool IsCellModified(int row, int column);
 
     bool CanEdit { get; }
+    /// <summary>Whether the cell's text is its whole value, so it can be edited in place (else in a window: <see cref="DataGridView.EditInWindow"/>).</summary>
+    bool CanEditInCell(int row, int column) => true;
     /// <summary>Sets a cell from the text typed (or null for NULL). Returns false if the text isn't valid.</summary>
     bool TrySetValue(int row, int column, string? text);
 

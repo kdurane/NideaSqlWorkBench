@@ -104,7 +104,20 @@ public sealed class EditableResult
     public string Schema { get; } = "";
     public int[] KeyColumns { get; private set; } = [];
     public string? ReadOnlyReason { get; private set; }
-    public bool CanEdit => ReadOnlyReason is null;
+    public bool CanEdit => ReadOnlyReason is null && !IsSaving;
+
+    /// <summary>The changes are being saved: no more edits until that's done (they'd be marked saved without being sent).</summary>
+    public bool IsSaving
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed?.Invoke();
+        }
+    }
+
     public bool HasChanges => Rows.Any(r => r.IsChanged);
 
     public event Action? Changed;
@@ -190,7 +203,12 @@ public sealed class EditableResult
     }
 
     /// <summary>A value as compared for "changed": the literal it would be sent as, without quotes.</summary>
-    private static string? Normalize(object? v) => v is null ? null : SqlQuote.Literal(v).Trim('\'');
+    private static string? Normalize(object? v)
+    {
+        if (v is null or string) return (string?)v;   // text as it is: its own quotes count
+        var s = SqlQuote.Literal(v);
+        return s.Length >= 2 && s[0] == '\'' ? s[1..^1] : s;
+    }
 
     public EditRow AddRow()
     {
@@ -211,6 +229,7 @@ public sealed class EditableResult
 
     public void Revert()
     {
+        if (IsSaving) return;
         Rows.RemoveAll(r => r.Inserted);
         foreach (var r in Rows)
         {
@@ -291,7 +310,7 @@ public sealed class EditableResult
     /// </summary>
     public async Task RefreshRowsAsync(MySqlConnection connection, IEnumerable<EditRow> rows, CancellationToken ct = default)
     {
-        if (!CanEdit) return;
+        if (ReadOnlyReason is not null) return;
         var select = $"SELECT {string.Join(", ", Enumerable.Range(0, Columns.Count).Select(c => SqlQuote.Identifier(ColumnName(c))))} " +
                      $"FROM {SqlQuote.Qualified(Schema, Table!)} WHERE ";
         var changed = false;

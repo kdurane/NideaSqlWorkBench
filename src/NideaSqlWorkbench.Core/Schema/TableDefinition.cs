@@ -304,7 +304,7 @@ public static class DdlGenerator
         // foreign keys and indexes that went away or changed: drop first (a column drop may need it)
         // InnoDB can't drop and re-add a foreign key of the same name in one ALTER: drops go in a statement of their own
         var newFks = now.ForeignKeys.Where(f => f.Columns.Count > 0).ToList();
-        var fkDrops = old.ForeignKeys.Where(f => !newFks.Any(n => SameForeignKey(n, f)))
+        var fkDrops = DroppedForeignKeys(old, now)
             .Select(f => $"DROP FOREIGN KEY {SqlQuote.Identifier(f.Name)}").ToList();
         var newIdx = now.Indexes.Where(i => i.Columns.Count > 0).ToList();
         // the server renames a column in its indexes as part of CHANGE COLUMN: compare against the renamed form
@@ -375,6 +375,14 @@ public static class DdlGenerator
         }
         return sb.ToString();
     }
+
+    /// <summary>The foreign keys <see cref="AlterTable"/> drops in a statement of its own, before the rest: removed ones, and changed ones it adds again.</summary>
+    public static List<ForeignKeyDef> DroppedForeignKeys(TableDef old, TableDef now) =>
+        [.. old.ForeignKeys.Where(f => !now.ForeignKeys.Any(n => n.Columns.Count > 0 && SameForeignKey(n, f)))];
+
+    /// <summary>Puts foreign keys back on a table (after the statement following their drop failed).</summary>
+    public static string AddForeignKeys(TableDef t, IEnumerable<ForeignKeyDef> keys) =>
+        $"ALTER TABLE {SqlQuote.Qualified(t.Schema, t.Name)}\n  " + string.Join(",\n  ", keys.Select(k => "ADD " + k.Definition(t.Schema)));
 
     /// <summary>Renamed columns: original name → new name.</summary>
     public static Dictionary<string, string> Renames(TableDef now) =>

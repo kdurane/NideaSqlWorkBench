@@ -12,7 +12,11 @@ public partial class ResultSetView : UserControl
 {
     public static readonly StyledProperty<bool> ShowToolbarProperty = AvaloniaProperty.Register<ResultSetView, bool>(nameof(ShowToolbar), true);
 
-    public ResultSetView() => InitializeComponent();
+    public ResultSetView()
+    {
+        InitializeComponent();
+        Grid.EditInWindow += () => OnViewValue(this, new RoutedEventArgs());
+    }
 
     public bool ShowToolbar
     {
