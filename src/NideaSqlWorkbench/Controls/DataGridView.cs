@@ -170,11 +170,17 @@ public sealed class DataGridView : Grid
         return size;
     }
 
+    /// <summary>
+    /// Empty space to scroll to after the last column, so its resize edge can be grabbed: the vertical bar grows
+    /// 8 px over the cells on hover (Styles/ScrollBarStyles), and the edge itself is 4 px either side.
+    /// </summary>
+    private const double EndSpace = 20;
+
     internal void UpdateScrollBars()
     {
         var viewW = Math.Max(0, _canvas.Bounds.Width - _canvas.RowHeaderWidth);
         var viewH = Math.Max(0, _canvas.Bounds.Height - _canvas.HeaderHeight);
-        var contentW = _canvas.ContentWidth;
+        var contentW = _canvas.ContentWidth is > 0 and var w ? w + EndSpace : 0;
         var contentH = _canvas.ContentHeight;
         _hScroll.Maximum = Math.Max(0, contentW - viewW);
         _hScroll.ViewportSize = viewW;

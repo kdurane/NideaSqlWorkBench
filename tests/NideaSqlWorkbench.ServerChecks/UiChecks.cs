@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Logging;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
@@ -211,12 +212,45 @@ internal static class UiChecks
         grid.ContextMenu.Close();
         Pump();
         c.Check("  which keeps it", !editor.Results[0].HasChanges);
+        LastColumnEdge(c, Look);
         shell.ShowTool(ToolIds.Help);
         Await(shell.Help!.ShowForAsync("SELECT 1", 2, activate: true));
         Look("help");
         shell.ShowTool(ToolIds.Snippets);
         Look("snippets");
 
+    }
+
+    /// <summary>
+    /// Scrolled right to the end, with the vertical bar grown over the cells: the last column's edge can still be dragged.
+    /// </summary>
+    private static void LastColumnEdge(CheckContext c, Looker Look)
+    {
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var rows = new ResultSetViewModel(c.Query("SELECT seq, REPEAT('a', 60) a, REPEAT('b', 60) b, REPEAT('c', 60) c FROM seq_1_to_100"), 1, c.Schema, _ => Task.CompletedTask);
+        var grid = new Controls.DataGridView { Source = rows };
+        var window = new Window { Width = 600, Height = 300, Content = grid };
+        window.Show();
+        Pump(100);
+        var canvas = (Control)typeof(Controls.DataGridView).GetField("_canvas", hidden)!.GetValue(grid)!;
+        var bar = grid.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>().First(b => b.Orientation == Avalonia.Layout.Orientation.Vertical);
+        Rect Cell() => (Rect)canvas.GetType().GetMethod("CellRect")!.Invoke(canvas, [0, rows.ColumnCount - 1])!;
+        window.MouseWheel(new Point(200, 100), new Vector(-1000, 0));
+        Pump();
+        window.MouseMove(bar.TranslatePoint(new Point(bar.Bounds.Width / 2, 100), window)!.Value);
+        PumpUntil(() => bar.IsExpanded && bar.Bounds.Width > 10);
+        var before = Cell().Width;
+        var at = canvas.TranslatePoint(new Point(Cell().Right + 3, 8), window)!.Value;   // the far side of the edge
+        c.Check("scrolled to the end, the last column's edge is clear of the grown scroll bar", window.InputHitTest(at) == canvas, $"{at} {bar.Bounds}");
+        Look("grid-last-edge", window, 0);
+        window.MouseMove(at);
+        window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+        window.MouseMove(at - new Point(30, 0));
+        window.MouseUp(at - new Point(30, 0), Avalonia.Input.MouseButton.Left);
+        Pump();
+        c.Check("  and dragging it resizes the column", Math.Abs(Cell().Width - (before - 30)) < 0.5, $"{before} -> {Cell().Width}");
+        window.Close();
+        Pump();
     }
 
     private static void Pages(CheckContext c, Shell shell, ServerConnection conn, Looker Look, string[] pages)
