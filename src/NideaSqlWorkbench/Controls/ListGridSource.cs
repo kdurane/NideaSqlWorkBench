@@ -20,11 +20,11 @@ public sealed class ListGridSource(IReadOnlyList<string> headers, IReadOnlyList<
     public bool CanEdit => false;
     public bool TrySetValue(int row, int column, string? text) => false;
 
-    public void Sort(int column, int direction)
+    public void Sort(IReadOnlyList<GridSort> by)
     {
         var order = Comparer<object?>.Create((x, y) => x is null || y is null ? (x is null ? 0 : 1) - (y is null ? 0 : 1)
             : x is IComparable c && x.GetType() == y.GetType() ? c.CompareTo(y) : string.CompareOrdinal(FormatValue(x), FormatValue(y)));
-        _view = direction == 0 ? [.. rows] : direction > 0 ? [.. rows.OrderBy(r => r[column], order)] : [.. rows.OrderByDescending(r => r[column], order)];
+        _view = [.. rows.SortBy(by, (r, c) => r[c], order)];
         Changed?.Invoke();
     }
 

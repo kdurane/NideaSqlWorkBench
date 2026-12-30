@@ -23,8 +23,7 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     private readonly Func<ResultSetViewModel, Task> _apply;
     private EditRow[] _view;   // the rows as shown: sorted and filtered
     private int _rowCount;     // Data.Rows.Count when _view was made
-    private int _sortColumn = -1;
-    private int _sortDirection;
+    private IReadOnlyList<GridSort> _sort = [];
 
     public ResultSetViewModel(QueryResult result, int number, string? currentSchema, Func<ResultSetViewModel, Task> apply, bool keyPending = false)
     {
@@ -149,14 +148,7 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
         var filter = FilterText.Trim();
         if (filter.Length > 0)
             rows = rows.Where(r => r.Current.Any(v => v is not null && ValueFormatter.Format(v).Contains(filter, StringComparison.OrdinalIgnoreCase)));
-        if (_sortColumn >= 0 && _sortDirection != 0 && _sortColumn < Data.Columns.Count)
-        {
-            var c = _sortColumn;
-            var cmp = new ValueComparer();
-            rows = _sortDirection > 0
-                ? rows.OrderBy(r => r.Current[c], cmp)
-                : rows.OrderByDescending(r => r.Current[c], cmp);
-        }
+        rows = rows.SortBy(_sort, (r, c) => r.Current[c], new ValueComparer());
         _view = [.. rows, .. Data.Rows.Where(r => r.Inserted)];
         _rowCount = Data.Rows.Count;
         OnPropertyChanged(nameof(RowCountText));
@@ -208,10 +200,9 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
         return true;
     }
 
-    public void Sort(int column, int direction)
+    public void Sort(IReadOnlyList<GridSort> by)
     {
-        _sortColumn = column;
-        _sortDirection = direction;
+        _sort = by;
         RebuildView();
     }
 
@@ -285,6 +276,12 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     public void DeleteRows(IEnumerable<int> viewRows)
     {
         foreach (var r in viewRows.Select(RowAt).ToList()) Data.Delete(r);
+    }
+
+    /// <summary>Takes back <see cref="DeleteRows"/> for the given (view) rows that are marked for deletion.</summary>
+    public void UndeleteRows(IEnumerable<int> viewRows)
+    {
+        foreach (var r in viewRows.Select(RowAt).Where(r => r.Deleted).ToList()) Data.Undelete(r);
     }
 
     [RelayCommand]

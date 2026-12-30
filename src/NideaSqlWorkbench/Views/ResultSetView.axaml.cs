@@ -199,7 +199,10 @@ public partial class ResultSetView : UserControl
     private void OnMenuOpening(object? sender, CancelEventArgs e)
     {
         var edit = Vm?.CanEdit == true;
-        foreach (var item in new[] { PasteItem, PasteRowsItem, DuplicateItem, LoadItem, NullItem, DeleteItem }) item.IsVisible = edit;
+        foreach (var item in new[] { PasteItem, PasteRowsItem, DuplicateItem, LoadItem, NullItem }) item.IsVisible = edit;
+        var rows = edit ? Grid.SelectedRows.Select(r => Vm!.RowAt(r).Deleted).ToList() : [];
+        DeleteItem.IsVisible = edit && (rows.Count == 0 || rows.Contains(false));
+        UndeleteItem.IsVisible = rows.Contains(true);
     }
 
     private void OnDeleteRows(object? sender, RoutedEventArgs e)
@@ -209,6 +212,8 @@ public partial class ResultSetView : UserControl
         if (_shown == ResultViewMode.Form && (Other.Content as Control)?.DataContext is ResultFormViewModel { Row: >= 0 } form) vm.DeleteRows([form.Row]);
         else vm.DeleteRows(Grid.SelectedRows);
     }
+
+    private void OnUndeleteRows(object? sender, RoutedEventArgs e) => Vm?.UndeleteRows(Grid.SelectedRows);
 
     private async void OnCopy(object? sender, RoutedEventArgs e) => await Grid.CopyAsync();
     private async void OnCopyWithHeaders(object? sender, RoutedEventArgs e) => await Grid.CopyAsync(withHeaders: true);

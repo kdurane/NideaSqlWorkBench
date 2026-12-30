@@ -248,6 +248,14 @@ public sealed class EditableResult
         Changed?.Invoke();
     }
 
+    /// <summary>Keeps a row that was marked for deletion after all, with the edits it had before.</summary>
+    public void Undelete(EditRow row)
+    {
+        if (!CanEdit || !row.Deleted) return;
+        row.Deleted = false;
+        Changed?.Invoke();
+    }
+
     public void Revert()
     {
         if (IsSaving) return;

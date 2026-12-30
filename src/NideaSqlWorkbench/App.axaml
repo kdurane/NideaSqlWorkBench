@@ -30,6 +30,9 @@
             <FontFamily x:Key="EditorFontFamily">JetBrains Mono, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace</FontFamily>
             <Thickness x:Key="DockDocumentTabItemPadding">10,2,6,2</Thickness>
             <Thickness x:Key="DockToolTabItemPadding">10,2,10,2</Thickness>
+            <!--  Menu rows: Fluent's are made for touch (12,5,12,7).  -->
+            <Thickness x:Key="MenuFlyoutItemThemePaddingNarrow">10,3,10,3</Thickness>
+            <Thickness x:Key="MenuFlyoutItemThemePadding">10,3,10,3</Thickness>
             <x:Double x:Key="TreeViewItemIndent">4</x:Double>
         </ResourceDictionary>
     </Application.Resources>

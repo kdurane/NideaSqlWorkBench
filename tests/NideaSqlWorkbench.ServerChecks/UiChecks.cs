@@ -182,6 +182,35 @@ internal static class UiChecks
             Look($"result-{mode.Mode}");
         }
         editor.Results[0].ShowAs(ResultViewMode.Grid);
+        Pump(200);
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime { MainWindow: { } main }) throw new InvalidOperationException("No main window.");
+        var view = main.GetVisualDescendants().OfType<ResultSetView>().First(v => v.DataContext == editor.Results[0]);
+        var grid = view.GetVisualDescendants().OfType<Controls.DataGridView>().First();
+        PumpUntil(() => editor.Results[0].CanEdit);
+        MenuItem Item(string header) => grid.ContextMenu!.Items.OfType<MenuItem>().First(i => i.Header as string == header);
+        void Menu()
+        {
+            // the grid's second row
+            var at = grid.TranslatePoint(new Point(60, 24 + 22 + 10), main)!.Value;
+            main.MouseDown(at, Avalonia.Input.MouseButton.Right);
+            main.MouseUp(at, Avalonia.Input.MouseButton.Right);
+            Pump(200);
+        }
+        var (delete, keep) = ("Delete Row(s)", "Don't Delete Row(s)");
+        Menu();
+        c.Check("a row's menu offers Delete only", grid.ContextMenu!.IsOpen && Item(delete).IsVisible && !Item(keep).IsVisible);
+        c.Check("  its rows are compact, in the interface's text size", Item("Copy") is { FontSize: 12.5, Bounds.Height: > 18 and < 26 }, $"{Item("Copy").FontSize} {Item("Copy").Bounds.Height}");
+        Item(delete).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        grid.ContextMenu.Close();
+        Pump();
+        c.Check("  Delete marks it", editor.Results[0].RowAt(1).Deleted);
+        Menu();
+        c.Check("a row marked for deletion offers Don't Delete only", !Item(delete).IsVisible && Item(keep).IsVisible);
+        Look("result-menu");
+        Item(keep).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        grid.ContextMenu.Close();
+        Pump();
+        c.Check("  which keeps it", !editor.Results[0].HasChanges);
         shell.ShowTool(ToolIds.Help);
         Await(shell.Help!.ShowForAsync("SELECT 1", 2, activate: true));
         Look("help");

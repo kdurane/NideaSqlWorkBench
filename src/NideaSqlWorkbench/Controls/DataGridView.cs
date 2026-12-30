@@ -13,7 +13,8 @@ namespace NideaSqlWorkbench.Controls;
 
 /// <summary>
 /// A fast grid for query results: draws only the visible cells, straight onto the screen (no control per cell), so
-/// 100k rows scroll as easily as 10. Column header (click to sort, drag an edge to resize, double-click an edge to
+/// 100k rows scroll as easily as 10. Column header (click to sort, Shift+click to sort by
+/// more columns, Ctrl+click to select it, drag an edge to resize, double-click an edge to
 /// fit), row numbers, cell/range selection with mouse and keyboard, Ctrl+C copies (tab separated), editing in place
 /// (F2, Enter, double-click or just typing) when the source allows it.
 /// </summary>
@@ -393,8 +394,7 @@ public sealed class DataGridView : Grid
         private Typeface _italic;
         private double _fontSize;
         private readonly Dictionary<(string, bool, bool), FormattedText> _textCache = [];
-        private int _sortColumn = -1;
-        private int _sortDirection;
+        private readonly List<GridSort> _sort = [];
         private int _anchorRow = -1, _anchorCol = -1;
         private bool _dragging;
         private int _resizeColumn = -1;
@@ -442,8 +442,7 @@ public sealed class DataGridView : Grid
             _italic = new Typeface(family, FontStyle.Italic);
             _textCache.Clear();
             RowHeight = Math.Ceiling(_fontSize * 1.75);
-            _sortColumn = -1;
-            _sortDirection = 0;
+            _sort.Clear();
             VerticalOffset = HorizontalOffset = 0;
             CurrentRow = CurrentColumn = -1;
             _anchorRow = _anchorCol = -1;
@@ -619,16 +618,25 @@ public sealed class DataGridView : Grid
                     if (c >= s1c && c <= s2c && s1r >= 0) ctx.FillRectangle(selBg, cell);
                     var ft = Measure(src.ColumnHeader(c), true, false);
                     ft.SetForegroundBrush(headerFg);
-                    using (ctx.PushClip(cell.Deflate(new Thickness(2, 0, 14, 0))))
-                        ctx.DrawText(ft, new Point(cell.X + CellPadding, (HeaderHeight - ft.Height) / 2));
-                    if (c == _sortColumn && _sortDirection != 0)
+                    var sorted = _sort.FindIndex(s => s.Column == c);
+                    // sorted by several columns: each arrow has its place in the order beside it
+                    FormattedText? place = null;
+                    if (sorted >= 0 && _sort.Count > 1)
                     {
-                        var cx = cell.Right - 9;
+                        place = new FormattedText((sorted + 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, _fontSize * 0.8, muted);
+                        ctx.DrawText(place, new Point(cell.Right - 3 - place.Width, (HeaderHeight - place.Height) / 2));
+                    }
+                    var placeWidth = place is null ? 0 : place.Width + 1;
+                    using (ctx.PushClip(cell.Deflate(new Thickness(2, 0, 14 + placeWidth, 0))))
+                        ctx.DrawText(ft, new Point(cell.X + CellPadding, (HeaderHeight - ft.Height) / 2));
+                    if (sorted >= 0)
+                    {
+                        var cx = cell.Right - 9 - placeWidth;
                         var cy = HeaderHeight / 2;
                         var geo = new StreamGeometry();
                         using (var g = geo.Open())
                         {
-                            var d = _sortDirection > 0 ? -1 : 1;
+                            var d = _sort[sorted].Direction > 0 ? -1 : 1;
                             g.BeginFigure(new Point(cx - 4, cy - 2 * d), true);
                             g.LineTo(new Point(cx + 4, cy - 2 * d));
                             g.LineTo(new Point(cx, cy + 3 * d));
@@ -741,7 +749,7 @@ public sealed class DataGridView : Grid
             var (row, col, inHeader, inRowHeader) = HitTest(p);
             if (inHeader && col >= 0 && props.IsLeftButtonPressed)
             {
-                if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+                if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
                 {
                     // select the whole column
                     _anchorRow = 0; _anchorCol = col;
@@ -749,9 +757,17 @@ public sealed class DataGridView : Grid
                 }
                 else
                 {
-                    _sortDirection = _sortColumn == col ? (_sortDirection == 1 ? -1 : _sortDirection == -1 ? 0 : 1) : 1;
-                    _sortColumn = col;
-                    src.Sort(col, _sortDirection);
+                    // ascending, descending, off: for this column alone, or (Shift) keeping the others
+                    var at = _sort.FindIndex(s => s.Column == col);
+                    if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && (at < 0 || _sort.Count > 1))
+                    {
+                        _sort.Clear();
+                        at = -1;
+                    }
+                    if (at < 0) _sort.Add(new GridSort(col, 1));
+                    else if (_sort[at].Direction > 0) _sort[at] = new GridSort(col, -1);
+                    else _sort.RemoveAt(at);
+                    src.Sort([.. _sort]);
                 }
                 InvalidateVisual();
                 return;

@@ -480,7 +480,7 @@ internal sealed class ImportPreviewSource(IReadOnlyList<string> columns, List<st
     public bool IsCellModified(int row, int column) => false;
     public bool CanEdit => false;
     public bool TrySetValue(int row, int column, string? text) => false;
-    public void Sort(int column, int direction) { }
+    public void Sort(IReadOnlyList<GridSort> by) { }
 #pragma warning disable CS0067   // never changes
     public event Action? Changed;
 #pragma warning restore CS0067

@@ -7,6 +7,12 @@
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
     </Style>
 
+    <!--  Menus open in windows of their own, where Fluent sets its 14px: the interface's text size and font instead.  -->
+    <Style Selector="ContextMenu, MenuFlyoutPresenter, MenuItem">
+        <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+    </Style>
+
     <!--  A toolbar strip along the top of a panel or document.  -->
     <Style Selector="Border.toolbar">
         <Setter Property="Background" Value="{DynamicResource AppToolbarBackgroundBrush}" />

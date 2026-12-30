@@ -17,7 +17,7 @@ No modelling: just the parts used day to day.
 - **SQL editor**: syntax colouring, schema-aware completion (tables, aliases, columns, functions, keywords…), errors
   underlined as you type, folding, run all / current statement / selection, stop, row limit, auto-commit / commit /
   rollback, beautify, find/replace, history, snippets, and the server's own SQL help on F1.
-- **Results**: a fast custom grid (only visible cells are drawn), sort, filter, in-place editing of single-table results
+- **Results**: a fast custom grid (only visible cells are drawn), sort (Shift+click for more columns), filter, in-place editing of single-table results
   with a primary key (reviewed UPDATE/INSERT/DELETE applied in one transaction). Also as a form, text, vertical text,
   field types, query statistics or a drawing of spatial values. Pin results; paste rows in; copy as CSV, JSON, Markdown,
   INSERT, UPDATE or IN (…); export to CSV, TSV, JSON, SQL, Excel, HTML, XML, Markdown; view and load BLOBs.

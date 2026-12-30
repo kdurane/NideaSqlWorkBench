@@ -140,6 +140,7 @@
                         <MenuItem Name="LoadItem" Click="OnLoadValue" Header="Load Value from File…" />
                         <MenuItem Name="NullItem" Click="OnSetNull" Header="Set Field to NULL" />
                         <MenuItem Name="DeleteItem" Click="OnDeleteRows" Header="Delete Row(s)" />
+                        <MenuItem Name="UndeleteItem" Click="OnUndeleteRows" Header="Don't Delete Row(s)" />
                     </ContextMenu>
                 </c:DataGridView.ContextMenu>
             </c:DataGridView>
