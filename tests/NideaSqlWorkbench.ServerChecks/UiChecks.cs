@@ -228,8 +228,15 @@ internal static class UiChecks
         shell.OpenDocument(table);
         PumpUntil(() => !table.IsNew || table.Error.Length > 0);
         Pump(200);
-        var tabs = main.GetVisualDescendants().OfType<TableEditorView>().First().GetVisualDescendants().OfType<TabControl>().First();
-        for (var i = 0; i < tabs.ItemCount; i++)
+        // the view is built some time after the document opens: on a slow computer a fixed wait can be too short
+        TabControl? tabs = null;
+        try { PumpUntil(() => (tabs = main.GetVisualDescendants().OfType<TableEditorView>().FirstOrDefault()?.GetVisualDescendants().OfType<TabControl>().FirstOrDefault()) is not null); }
+        catch (TimeoutException)
+        {
+            var log = Path.Combine(AppPaths.DataFolder, "errors.log");
+            throw new InvalidOperationException($"The table editor isn't on screen. Active tab: {shell.ActiveDocument?.Title}; its error: {table.Error}; errors.log: {(File.Exists(log) ? File.ReadAllText(log) : "none")}");
+        }
+        for (var i = 0; i < tabs!.ItemCount; i++)
         {
             tabs.SelectedIndex = i;
             Look($"table-{i}");
@@ -249,9 +256,9 @@ internal static class UiChecks
         Dialog("dialog-snippet", new SnippetWindow(new Snippet("Find", "SELECT * FROM |"), ["Mine"]));
         var connection = new ConnectionEditorWindow { DataContext = new ConnectionEditorViewModel(c.Profile, manager, false) };
         connection.Show();
-        Pump(100);
-        var pages = connection.GetVisualDescendants().OfType<TabControl>().First();
-        for (var i = 0; i < pages.ItemCount; i++)
+        TabControl? pages = null;
+        PumpUntil(() => (pages = connection.GetVisualDescendants().OfType<TabControl>().FirstOrDefault()) is not null);
+        for (var i = 0; i < pages!.ItemCount; i++)
         {
             pages.SelectedIndex = i;
             Look($"dialog-connection-{i}", connection);
