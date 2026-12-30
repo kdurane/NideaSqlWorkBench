@@ -3,34 +3,43 @@ using System.IO.Pipes;
 namespace NideaSqlWorkbench.Core.Connections;
 
 /// <summary>
-/// One copy of the app per user: the first holds a named mutex and listens on a local pipe; a second launch asks it to
-/// come to the front and exits, whether or not it answers. Two copies would each save the same tab workspaces and
-/// settings over each other. The mutex goes with the process, so after a crash the next launch is the first again.
+/// One copy of the app per user: the first keeps a lock file in the data folder open and listens on a local pipe; a second
+/// launch asks it to come to the front and exits, whether or not it answers. Two copies would each save the same tab
+/// workspaces and settings over each other. The OS drops the lock with the process, so after a crash the next launch is
+/// the first again. (Not a named mutex: on Linux and macOS .NET limits its name to one login session, and a desktop
+/// gives each app it starts a session of its own, so every copy was the first.)
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
-    private readonly Mutex _mutex;
+    private readonly FileStream? _lock;
     private readonly string _pipeName;
     private readonly CancellationTokenSource _cts = new();
-    private bool _owned;
 
-    private SingleInstance(string name)
+    private SingleInstance(string name, FileStream? held, bool isFirst)
     {
-        var id = $"{name}-{Environment.UserName}";
-        _pipeName = id;
-        _mutex = new Mutex(false, id);
+        _pipeName = $"{name}-{Environment.UserName}";
+        _lock = held;
+        IsFirst = isFirst;
     }
 
-    /// <summary>True if this is the first copy (it then owns the name until disposed).</summary>
-    public bool IsFirst => _owned;
+    /// <summary>True if this is the first copy (it then holds the lock until disposed).</summary>
+    public bool IsFirst { get; }
 
     public static SingleInstance Acquire(string name)
     {
-        var s = new SingleInstance(name);
-        try { s._owned = s._mutex.WaitOne(0); }
-        catch (AbandonedMutexException) { s._owned = true; }   // the last owner died without letting go: ours now
-        return s;
+        try
+        {
+            // the file stays when the app closes: deleting it could take it from under a copy that is just starting
+            return new SingleInstance(name, new FileStream(AppPaths.File("instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None), true);
+        }
+        catch (IOException e) when (IsHeldElsewhere(e)) { return new SingleInstance(name, null, false); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new SingleInstance(name, null, true); }   // no lock to be had (read-only folder): still start
     }
+
+    /// <summary>Another process has the file open, as opposed to a folder that can't be written.</summary>
+    private static bool IsHeldElsewhere(IOException e) =>
+        OperatingSystem.IsWindows() ? (e.HResult & 0xFFFF) is 32 or 33   // sharing violation, lock violation
+        : e.HResult == (OperatingSystem.IsLinux() ? 11 : 35);   // EWOULDBLOCK
 
     /// <summary>Asks the running copy to come to the front (a request only); false if it didn't answer.</summary>
     public bool SignalFirst(TimeSpan timeout)
@@ -53,7 +62,7 @@ public sealed class SingleInstance : IDisposable
     /// <summary>The first copy: calls <paramref name="onActivate"/> (on a background thread) each time another launch asks.</summary>
     public void Listen(Action onActivate)
     {
-        if (!_owned) return;
+        if (!IsFirst) return;
         _ = Task.Run(async () =>
         {
             while (!_cts.IsCancellationRequested)
@@ -74,11 +83,6 @@ public sealed class SingleInstance : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
-        if (_owned)
-        {
-            // released by the thread that took it; on another thread (or already gone) the OS frees it at exit
-            try { _mutex.ReleaseMutex(); } catch (Exception e) when (e is ApplicationException or InvalidOperationException) { }
-        }
-        _mutex.Dispose();
+        _lock?.Dispose();
     }
 }

@@ -102,6 +102,30 @@ public class SafetyTests
     }
 
     [Fact]
+    public void OneCopyPerDataFolder()
+    {
+        var before = AppPaths.DataFolder;
+        var root = Directory.CreateTempSubdirectory("nsw-test-").FullName;
+        try
+        {
+            AppPaths.DataFolder = Path.Combine(root, "data");
+            using (var first = SingleInstance.Acquire("nsw-test"))
+            {
+                Assert.True(first.IsFirst);
+                using var second = SingleInstance.Acquire("nsw-test");
+                Assert.False(second.IsFirst);
+            }
+            using var next = SingleInstance.Acquire("nsw-test");   // the lock file left behind holds nobody up
+            Assert.True(next.IsFirst);
+        }
+        finally
+        {
+            AppPaths.DataFolder = before;
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void ConnectionBackupRoundTrips()
     {
         var p = new ConnectionProfile { Name = "a", Socket = "/run/x.sock", IsProduction = true, AllowLocalInfile = true };
