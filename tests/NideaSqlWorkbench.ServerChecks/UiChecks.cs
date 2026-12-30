@@ -1,0 +1,270 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Headless;
+using Avalonia.Logging;
+using Avalonia.VisualTree;
+using Microsoft.Extensions.DependencyInjection;
+using NideaSqlWorkbench.Core.Connections;
+using NideaSqlWorkbench.Services;
+using NideaSqlWorkbench.ViewModels;
+using NideaSqlWorkbench.Views;
+using static NideaSqlWorkbench.ServerChecks.CheckContext;
+
+namespace NideaSqlWorkbench.ServerChecks;
+
+/// <summary>
+/// The real app, without a screen: starts it, connects, opens every page in both themes, and fails on a binding that
+/// doesn't work or an exception. NSW_CHECK_SHOTS=folder keeps a picture of each.
+/// </summary>
+internal static class UiChecks
+{
+    private sealed class Problems : ILogSink
+    {
+        public List<string> Seen { get; } = [];
+        public bool IsEnabled(LogEventLevel level, string area) => level >= LogEventLevel.Warning && area is LogArea.Binding or LogArea.Control or LogArea.Property or LogArea.Layout;
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate) => Log(level, area, source, messageTemplate, []);
+        public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] values)
+        {
+            var i = 0;
+            var text = $"{area}: {System.Text.RegularExpressions.Regex.Replace(messageTemplate, @"\{[^}]+\}", _ => i < values.Length ? values[i++]?.ToString() ?? "null" : "")} ({source?.GetType().Name})";
+            // nothing at the start of a path is normal (no SQL tab active, nothing selected yet)
+            if (!text.Contains("Value is null") && !Seen.Contains(text)) Seen.Add(text);
+        }
+    }
+
+    /// <summary>Before the context is made: the app this process gets is the real one.</summary>
+    public static ClassicDesktopStyleApplicationLifetime StartApp(IDialogService dialogs)
+    {
+        App.ServiceOverrides = s =>
+        {
+            s.AddSingleton<ISecretStore, NoSecrets>();
+            s.AddSingleton(dialogs);
+        };
+        var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithLifetime(lifetime);
+        return lifetime;
+    }
+
+    public static void RunEditor(CheckContext c) => Run(c, 1);
+    public static void RunServerPages(CheckContext c) => Run(c, 2);
+    public static void RunPages(CheckContext c) => Run(c, 3);
+    public static void RunDialogs(CheckContext c) => Run(c, 4);
+
+    /// <summary>Connects from the start window, closes the main one as the user does, and starts again.</summary>
+    public static void RunClose(CheckContext c)
+    {
+        var dialogs = c.Dialogs;
+        dialogs.Password = c.Endpoint.Password;
+        var log = Path.Combine(AppPaths.DataFolder, "errors.log");
+        var app = (App)Application.Current!;
+        if (app.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) throw new InvalidOperationException("No desktop lifetime.");
+
+        (MainWindow Window, Shell Shell) Connect()
+        {
+            desktop.MainWindow!.Show();
+            Pump(200);
+            var home = (HomeViewModel)desktop.MainWindow.DataContext!;
+            var shell = App.Services.GetRequiredService<Shell>();
+            if (home.Groups.Count == 0)
+            {
+                shell.Connections.Store.AddOrUpdate(c.Profile);
+                Pump(50);
+            }
+            Await(home.ConnectCommand.ExecuteAsync(home.Groups[0].Tiles[0]));
+            PumpUntil(() => desktop.MainWindow is MainWindow);
+            Pump(500);
+            return ((MainWindow)desktop.MainWindow, shell);
+        }
+
+        // a file as an earlier version left it, readable by everyone
+        var old = Path.Combine(AppPaths.DataFolder, "old.json");
+        File.WriteAllText(old, "{}");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(old, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        var (window, shell) = Connect();
+        c.Check("connects from the start window", shell.Connections.Open.Count == 1 && shell.ActiveDocument is SqlEditorViewModel, string.Join(";", dialogs.Errors));
+        c.Check("  the encryption is told", shell.Output.Entries.Any(e => e.Message.Contains("TLS") || e.Message.Contains("not encrypted")), string.Join(";", shell.Output.Entries.Select(e => e.Message)));
+        var editor = (SqlEditorViewModel)shell.ActiveDocument!;
+        PumpUntil(() => !editor.IsConnecting);
+        editor.Document.Text = "SELECT 'kept over a restart';";
+        c.Sql("CREATE TABLE t(id int primary key, n int)");
+        c.Sql("INSERT INTO t VALUES(1, 1)");
+        Await(editor.RunTextAsync($"SELECT * FROM {c.Schema}.t"));
+        PumpUntil(() => editor.Results.Count > 0 && editor.Results[0].CanEdit);
+        editor.Results[0].TrySetValue(0, 1, "2");
+
+        dialogs.Answer = _ => false;
+        dialogs.Choice = null;
+        window.Close();
+        Pump(500);
+        c.Check("closing with unapplied edits asks, and No keeps the window", window.IsVisible && dialogs.Questions.Count > 0, string.Join(";", dialogs.Questions));
+        dialogs.Answer = _ => true;
+        dialogs.Choice = 0;
+        window.Close();
+        PumpUntil(() => !window.IsVisible);
+        c.Check("  Yes closes it", !window.IsVisible);
+        c.Check("  the edit wasn't sent", c.Value($"SELECT n FROM {c.Schema}.t") == "1");
+        c.Check("  the layout is saved", File.Exists(Path.Combine(AppPaths.DataFolder, "layout.json")));
+
+        app.OnFrameworkInitializationCompleted();
+        if (!OperatingSystem.IsWindows()) c.Check("what an earlier version left readable is private now", File.GetUnixFileMode(old) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), File.GetUnixFileMode(old));
+        (window, shell) = Connect();
+        c.Check("after a restart the tab is back", shell.Factory.AllDocuments().OfType<SqlEditorViewModel>().Any(e => e.Document.Text == "SELECT 'kept over a restart';"));
+        window.Close();
+        PumpUntil(() => !window.IsVisible);
+        c.Check("nothing went wrong on the way", !File.Exists(log) && dialogs.Errors.Count == 0, (File.Exists(log) ? File.ReadAllText(log) : "") + string.Join(";", dialogs.Errors));
+    }
+
+    private static void Run(CheckContext c, int part)
+    {
+        var problems = new Problems();
+        Logger.Sink = problems;
+        var shots = Environment.GetEnvironmentVariable("NSW_CHECK_SHOTS");
+        var log = Path.Combine(AppPaths.DataFolder, "errors.log");
+
+        c.Sql("CREATE TABLE people(id int auto_increment primary key, name varchar(60) not null, born date, notes text, photo blob, place point, KEY by_name(name)) COMMENT 'For the pictures'");
+        c.Sql("INSERT INTO people(name, born, notes, photo, place) VALUES('Ada', '1815-12-10', '{\"first\": true}', 0x89504E47, ST_GeomFromText('POINT(1 2)')), ('Grace', '1906-12-09', NULL, NULL, ST_GeomFromText('POINT(4 3)')), ('Edsger', '1930-05-11', 'line one\\nline two', NULL, NULL)");
+        c.Sql("CREATE TABLE sales(id int, sold date, PRIMARY KEY(id, sold)) PARTITION BY RANGE (YEAR(sold)) (PARTITION p2024 VALUES LESS THAN (2025), PARTITION p2025 VALUES LESS THAN (2026), PARTITION rest VALUES LESS THAN MAXVALUE)");
+        c.Sql("CREATE VIEW v_people AS SELECT id, name FROM people");
+        c.Sql($"CREATE DATABASE {c.Other}");
+        c.Sql($"CREATE TABLE {c.Other}.people(id int primary key, name varchar(20), gone int)");
+
+        var shell = App.Services.GetRequiredService<Shell>();
+        var conn = c.Connection;
+        shell.Connections.Open.Add(conn);
+        var main = new MainWindow { DataContext = App.Services.GetRequiredService<MainWindowViewModel>(), Width = 1400, Height = 860 };
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.MainWindow = main;
+        main.Show();
+        Pump(200);
+
+        void Look(string name, TopLevel? window = null, int wait = 250)
+        {
+            Pump(wait);
+            var n = problems.Seen.Count;
+            foreach (var theme in new[] { "Dark", "Light" })
+            {
+                App.ApplyTheme(theme);
+                Pump(60);
+                var frame = (window ?? main).CaptureRenderedFrame();
+                if (shots is not null && frame is not null) frame.Save(Path.Combine(shots, $"{name}-{theme.ToLowerInvariant()}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+            App.ApplyTheme("Dark");
+            c.Check($"{name}: no binding problems", problems.Seen.Count == 0, string.Join("\n         ", problems.Seen.Take(12)));
+            problems.Seen.Clear();
+            var errors = File.Exists(log) ? File.ReadAllText(log) : "";
+            c.Check($"{name}: no exceptions", errors.Length == 0, errors);
+            if (errors.Length > 0) File.Delete(log);
+        }
+
+        Await(conn.Schemas.RefreshSchemaListAsync());
+        if (part == 1) Editor(c, shell, conn, Look);
+        else if (part == 4) Dialogs(c, shell, conn, main, Look);
+        else Pages(c, shell, conn, Look, part == 2
+            ? ["service", "logs", "options", "reports", "perfsetup", "connections", "status", "variables"]
+            : ["search", "compare", "copy", "users", "export", "import", "tableimport"]);
+    }
+
+    private delegate void Looker(string name, TopLevel? window = null, int wait = 250);
+
+    private static void Editor(CheckContext c, Shell shell, ServerConnection conn, Looker Look)
+    {
+        var editor = shell.NewQuery(conn, "-- the pictures\nSELECT * FROM people;\nSELECT COUNT(*) AS n FROM people WHERE born > '1900-01-01';\nSELEC oops FROM people;\n", c.Schema);
+        PumpUntil(() => !editor.IsConnecting);
+        editor.CollectStats = true;
+        Await(editor.RunTextAsync("SELECT * FROM people; SELECT COUNT(*) AS n FROM people"));
+        editor.SelectedResult = editor.Results[0];
+        Look("editor", wait: 900);
+        editor.Results[0].IsPinned = true;
+        foreach (var mode in editor.Results[0].Views)
+        {
+            editor.Results[0].View = mode;
+            Look($"result-{mode.Mode}");
+        }
+        editor.Results[0].ShowAs(ResultViewMode.Grid);
+        shell.ShowTool(ToolIds.Help);
+        Await(shell.Help!.ShowForAsync("SELECT 1", 2, activate: true));
+        Look("help");
+        shell.ShowTool(ToolIds.Snippets);
+        Look("snippets");
+
+    }
+
+    private static void Pages(CheckContext c, Shell shell, ServerConnection conn, Looker Look, string[] pages)
+    {
+        foreach (var page in pages)
+        {
+            var doc = AdminPages.Open(shell, conn, page);
+            c.Check($"{page} opens", doc is not null);
+            Pump(300);
+            switch (doc)
+            {
+                case PerformanceReportsViewModel r:
+                    PumpUntil(() => r.Reports.Count > 0 || r.Error.Length > 0);
+                    r.Selected = r.Reports.FirstOrDefault(x => x.View == "schema_redundant_indexes") ?? r.Reports.First(x => !x.IsGroup);
+                    PumpUntil(() => r is { IsBusy: false, Rows: not null } || r.Error.Length > 0);
+                    break;
+                case ClientConnectionsViewModel l:
+                    l.ShowLocks = true;
+                    break;
+                case SchemaCompareViewModel s:
+                    (s.Source.Schema, s.Target.Schema) = (c.Schema, c.Other);
+                    Await(s.CompareCommand.ExecuteAsync(null));
+                    break;
+                case DataSearchViewModel d:
+                    d.PickOnly(c.Schema);
+                    d.Text = "Ada";
+                    Await(d.SearchCommand.ExecuteAsync(null));
+                    break;
+            }
+            Look(page);
+        }
+
+    }
+
+    private static void Dialogs(CheckContext c, Shell shell, ServerConnection conn, MainWindow main, Looker Look)
+    {
+        var table = new TableEditorViewModel(conn, shell, c.Schema, "sales");
+        shell.OpenDocument(table);
+        PumpUntil(() => !table.IsNew || table.Error.Length > 0);
+        Pump(200);
+        var tabs = main.GetVisualDescendants().OfType<TableEditorView>().First().GetVisualDescendants().OfType<TabControl>().First();
+        for (var i = 0; i < tabs.ItemCount; i++)
+        {
+            tabs.SelectedIndex = i;
+            Look($"table-{i}");
+        }
+
+        void Dialog(string name, Window w, Action? then = null)
+        {
+            w.Show();
+            Pump(100);
+            then?.Invoke();
+            Look(name, w);
+            w.Close();
+            Pump();
+        }
+        var manager = shell.Connections;
+        Dialog("dialog-schema", new SchemaWindow(null, "utf8mb4", "", Await(conn.Schemas.GetCollationsAsync())));
+        Dialog("dialog-snippet", new SnippetWindow(new Snippet("Find", "SELECT * FROM |"), ["Mine"]));
+        var connection = new ConnectionEditorWindow { DataContext = new ConnectionEditorViewModel(c.Profile, manager, false) };
+        connection.Show();
+        Pump(100);
+        var pages = connection.GetVisualDescendants().OfType<TabControl>().First();
+        for (var i = 0; i < pages.ItemCount; i++)
+        {
+            pages.SelectedIndex = i;
+            Look($"dialog-connection-{i}", connection);
+        }
+        connection.Close();
+        Dialog("dialog-settings", new SettingsWindow { DataContext = new SettingsViewModel(shell.Settings) });
+    }
+
+    private sealed class NoSecrets : ISecretStore
+    {
+        public bool IsAvailable => false;
+        public Task<string?> GetAsync(string service, string account) => Task.FromResult<string?>(null);
+        public Task<bool> SetAsync(string service, string account, string secret, string label) => Task.FromResult(false);
+        public Task RemoveAsync(string service, string account) => Task.CompletedTask;
+    }
+}

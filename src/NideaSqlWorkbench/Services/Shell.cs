@@ -44,6 +44,16 @@ public sealed partial class Shell : ObservableObject
     public AppSettings Settings { get; }
     public IDialogService Dialogs { get; }
 
+    /// <summary>The Help and Snippets panels, which put themselves here (null in a harness without them).</summary>
+    public SqlHelpViewModel? Help { get; set; }
+    public SnippetsViewModel? Snippets { get; set; }
+
+    /// <summary>Brings a tool panel to the front of its group.</summary>
+    public void ShowTool(string id)
+    {
+        if (Factory.Tools.TryGetValue(id, out var tool)) Factory.SetActiveDockable(tool);
+    }
+
     /// <summary>Set by App once DI is built.</summary>
     public TabAutoSaver AutoSaver { get; set; } = null!;
 
@@ -158,6 +168,14 @@ public sealed partial class Shell : ObservableObject
             entry.Status = OutputStatus.Ok;
             entry.Message = $"Connected: {conn.Info.DisplayName}";
             entry.Duration = ValueFormatter.FormatDuration(sw.Elapsed);
+            if (already is null)
+            {
+                entry.Message += conn.EncryptionText is { Length: > 0 } enc ? $" ({enc})" : "";
+                if (conn.IsExposed)
+                    Output.Add(profile.Name, "Encryption", "This connection isn't encrypted: passwords in statements and all data cross the network as plain text. " +
+                        "Turn on TLS at the server, or use an SSH tunnel; \"Use SSL: Required\" refuses to connect without it.", OutputStatus.Warning);
+                if (conn.LowerCaseTableNames is { } note) Output.Add(profile.Name, "Names", note, OutputStatus.Info);
+            }
             if (openQuery)
             {
                 var existing = Factory.AllDocuments().OfType<SqlEditorViewModel>().FirstOrDefault(d => d.Connection == conn);
@@ -197,7 +215,14 @@ public sealed partial class Shell : ObservableObject
                 var restored = tab;
                 if (tab.FilePath is { } file && !tab.IsDirty)
                 {
-                    try { text = File.ReadAllText(file); }
+                    try
+                    {
+                        var known = new Core.Text.FileEncoding(tab.Encoding ?? "utf-8", tab.Bom);
+                        // a saved tab from before encodings were kept: a file that isn't UTF-8 is read as Western European
+                        var now = ScriptFiles.Read(file, known);
+                        text = now.Text;
+                        restored = tab with { Encoding = now.Encoding.Name, Bom = now.Encoding.Bom };
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { restored = tab with { IsDirty = true }; }
                 }
                 var editor = new SqlEditorViewModel(conn, this, tab.Title, tab.Schema ?? conn.Profile.LastSchema, text);
@@ -224,8 +249,38 @@ public sealed partial class Shell : ObservableObject
                 AutoSaver.Unfreeze(conn);
                 return;
             }
+        if (!await ConfirmStopExportsAsync(conn))
+        {
+            AutoSaver.Unfreeze(conn);
+            return;
+        }
         await Connections.CloseAsync(conn);
         Output.Add(conn.Name, "Disconnect", "Closed", OutputStatus.Info);
+    }
+
+    private readonly List<(ServerConnection Connection, string What, CancellationTokenSource Stop, Task Done)> _exports = [];
+
+    /// <summary>Runs an export that has no tab of its own, so closing the connection or the app asks about it first.</summary>
+    public async Task<T> RunExportAsync<T>(ServerConnection conn, string what, Func<CancellationToken, Task<T>> work)
+    {
+        using var stop = new CancellationTokenSource();
+        var task = work(stop.Token);
+        var item = (conn, what, stop, (Task)task);
+        _exports.Add(item);
+        try { return await task; }
+        finally { _exports.Remove(item); }
+    }
+
+    /// <summary>Exports still running (on this connection, or any): asks, and stops them. False: the user wants to wait.</summary>
+    public async Task<bool> ConfirmStopExportsAsync(ServerConnection? conn)
+    {
+        var running = _exports.Where(e => conn is null || e.Connection == conn).ToList();
+        if (running.Count == 0) return true;
+        if (!await Dialogs.ConfirmAsync("Export running", string.Join("\n", running.Select(e => e.What)) + "\n\nStill running. Stop and leave the files unfinished?", "Stop"))
+            return false;
+        foreach (var e in running.Where(e => !e.Done.IsCompleted)) e.Stop.Cancel();
+        await Task.WhenAny(Task.WhenAll(running.Select(e => e.Done)), Task.Delay(3000));   // never holds up the exit for long
+        return true;
     }
 
     /// <summary>The SQL editor to send text to: the active one for this connection, or a new one.</summary>

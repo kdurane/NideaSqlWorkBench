@@ -1,0 +1,67 @@
+# Pushing a tag like v1.2.0 builds the downloads and puts them in a draft release, to look at before publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: checks
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: ubuntu-latest, rid: linux-arm64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-latest, rid: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="NideaSqlWorkbench-${TAG#v}-${{ matrix.rid }}"
+          dotnet publish src/NideaSqlWorkbench -c Release -r ${{ matrix.rid }} --self-contained -p:Version="${TAG#v}" -o "out/$name"
+          cd out
+          if [ "${{ runner.os }}" = Windows ]; then 7z a "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.rid }}
+          path: |
+            out/*.zip
+            out/*.tar.gz
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd files
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$TAG" * --repo "$GITHUB_REPOSITORY" --draft --title "Nidea SQL Workbench ${TAG#v}" --generate-notes

@@ -43,7 +43,7 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
     {
         foreach (var s in connection.Schemas.SchemaNames.Where(s => !SchemaCache.SystemSchemas.Contains(s)))
             Schemas.Add(new ExportSchema { Name = s });
-        OutputPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "dumps",
+        OutputPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments, Environment.SpecialFolderOption.DoNotVerify), "dumps",
             $"Dump{DateTime.Now:yyyyMMdd}.sql");
     }
 
@@ -265,4 +265,8 @@ public sealed partial class DataExportViewModel : AdminPageViewModel
 
     [RelayCommand]
     private void Cancel() => _cts?.Cancel();
+
+    protected override string? RunningWork => IsRunning ? "The export" : null;
+    protected override void StopWork() => _cts?.Cancel();
+    public override void Closed() => _cts?.Cancel();
 }

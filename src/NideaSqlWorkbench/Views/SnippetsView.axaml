@@ -1,0 +1,52 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.SnippetsView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:cn="using:NideaSqlWorkbench.Core.Connections"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:SnippetsViewModel"
+    Background="{DynamicResource GridBackgroundBrush}">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+                <TextBox Width="180" Margin="4,0" PlaceholderText="Filter snippets" Text="{Binding Filter, Delay=200}" />
+                <Button Classes="tool" Command="{Binding InsertCommand}" ToolTip.Tip="Put the selected snippet in the SQL editor (double-click)">
+                    <PathIcon Data="{StaticResource Icon.Import}" />
+                </Button>
+                <Button Classes="tool" Command="{Binding AddCommand}" ToolTip.Tip="New snippet">
+                    <PathIcon Classes="pageicon" Data="{StaticResource Icon.Plus}" />
+                </Button>
+                <Button Classes="tool" Command="{Binding EditCommand}" ToolTip.Tip="Edit the selected snippet">
+                    <PathIcon Data="{StaticResource Icon.Edit}" />
+                </Button>
+                <Button Classes="tool" Command="{Binding DeleteCommand}" ToolTip.Tip="Delete the selected snippet">
+                    <PathIcon Classes="pageicon" Data="{StaticResource Icon.Minus}" />
+                </Button>
+            </StackPanel>
+        </Border>
+        <ListBox Name="List" Background="Transparent" ItemsSource="{Binding Shown}" SelectedItem="{Binding Selected}">
+            <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                    <Setter Property="Padding" Value="6,0" />
+                    <Setter Property="MinHeight" Value="0" />
+                </Style>
+            </ListBox.Styles>
+            <ListBox.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Command="{Binding InsertCommand}" Header="Insert in SQL Editor" />
+                    <MenuItem Command="{Binding EditCommand}" Header="Edit…" />
+                    <MenuItem Command="{Binding DeleteCommand}" Header="Delete" />
+                </ContextMenu>
+            </ListBox.ContextMenu>
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="cn:Snippet">
+                    <Grid MinHeight="22" ColumnDefinitions="110,220,*" ToolTip.Tip="{Binding Sql}">
+                        <TextBlock VerticalAlignment="Center" Classes="muted" FontFamily="{DynamicResource OutputFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding Group}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontFamily="{DynamicResource OutputFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Classes="muted" FontFamily="{DynamicResource EditorFontFamily}" FontSize="{DynamicResource OutputFontSize}" MaxLines="1" Text="{Binding Sql}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>

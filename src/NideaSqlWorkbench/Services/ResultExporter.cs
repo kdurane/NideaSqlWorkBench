@@ -21,7 +21,7 @@ public static class ResultExporter
     public static readonly (string Name, string[] Patterns)[] Filters =
     [
         ("CSV", ["*.csv"]), ("Tab separated", ["*.tsv", "*.txt"]), ("JSON", ["*.json"]), ("SQL INSERT statements", ["*.sql"]),
-        ("Excel", ["*.xlsx"]), ("HTML", ["*.html"]), ("XML", ["*.xml"]),
+        ("Excel", ["*.xlsx"]), ("HTML", ["*.html"]), ("XML", ["*.xml"]), ("Markdown", ["*.md"]),
     ];
 
     public static void Export(ResultSetViewModel r, string path)
@@ -41,7 +41,24 @@ public static class ResultExporter
     }
 
     /// <summary>Writes the rows; returns how many were written.</summary>
+    /// <remarks>Written under another name first: one that fails or is stopped leaves no file that looks complete, and an earlier one as it was.</remarks>
     public static long Export(ExportData d, string path)
+    {
+        var tmp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".{Guid.NewGuid():N}.partial{Path.GetExtension(path)}");
+        try
+        {
+            var n = Write(d, tmp);
+            File.Move(tmp, path, overwrite: true);
+            return n;
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (IOException) { }
+            throw;
+        }
+    }
+
+    private static long Write(ExportData d, string path)
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();
         return ext switch
@@ -51,14 +68,35 @@ public static class ResultExporter
             ".sql" => Sql(d, path),
             ".html" or ".htm" => Html(d, path),
             ".xml" => Xml(d, path),
+            ".md" => Markdown(d, path),
             ".tsv" or ".txt" => Delimited(d, path, '\t'),
             _ => Delimited(d, path, ','),
         };
     }
 
+    private static long Markdown(ExportData d, string path)
+    {
+        using var w = new StreamWriter(path, false, new UTF8Encoding(false), 1 << 16);
+        static string M(string s) => s.Replace("|", "\\|").Replace("\r\n", "<br>").Replace("\n", "<br>");
+        w.WriteLine("| " + string.Join(" | ", d.Headers.Select(M)) + " |");
+        w.WriteLine("|" + string.Concat(d.Headers.Select(_ => "---|")));
+        long n = 0;
+        foreach (var row in d.Rows)
+        {
+            w.WriteLine("| " + string.Join(" | ", row.Select(v => M(v is null ? "NULL" : ValueFormatter.FormatFull(v)))) + " |");
+            n++;
+        }
+        return n;
+    }
+
     private static long Delimited(ExportData d, string path, char sep)
     {
         using var w = new StreamWriter(path, false, new UTF8Encoding(true), 1 << 16);
+        return Delimited(d, w, sep);
+    }
+
+    public static long Delimited(ExportData d, TextWriter w, char sep)
+    {
         // quoted when it would otherwise read back as something else: the separator, quotes, line breaks, and text that
         // an unquoted field means NULL by ("NULL", "\N", empty) — NULL itself is written unquoted
         string Q(string s) => s.Length == 0 || s is "NULL" or "\\N" || s.IndexOfAny([sep, '"', '\n', '\r']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
@@ -75,7 +113,12 @@ public static class ResultExporter
     private static long Json(ExportData d, string path)
     {
         using var fs = File.Create(path);
-        using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
+        return Json(d, fs);
+    }
+
+    public static long Json(ExportData d, Stream stream)
+    {
+        using var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         w.WriteStartArray();
         long n = 0;
         foreach (var row in d.Rows)
@@ -178,7 +221,10 @@ public static class ResultExporter
                 switch (row[c])
                 {
                     case null: break;
-                    case DateTime dt: cell.Value = dt; break;
+                    // Excel's dates start in 1900: older ones go in as text
+                    case DateOnly { Year: >= 1900 } day: cell.Value = day.ToDateTime(TimeOnly.MinValue); break;
+                    case MySqlConnector.MySqlDateTime { IsValidDateTime: true, Year: >= 1900 } md: cell.Value = md.GetDateTime(); break;
+                    case DateTime { Year: >= 1900 } dt: cell.Value = dt; break;
                     case bool b: cell.Value = b; break;
                     case int or long or short or sbyte or byte or uint or ushort or double or float or decimal:
                         cell.Value = Convert.ToDouble(row[c], CultureInfo.InvariantCulture);

@@ -33,6 +33,10 @@
             <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Schemas}" PlaceholderText="(as in the dump)" SelectedItem="{Binding TargetSchema}" />
             <Button Grid.Row="2" Grid.Column="2" Margin="6,3,0,3" Command="{Binding NewSchemaCommand}" Content="New…" />
             <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Character set of the file" VerticalAlignment="Center" />
+                    <ComboBox ItemsSource="{x:Static vm:DataImportViewModel.Charsets}" SelectedIndex="{Binding CharsetIndex}" />
+                </StackPanel>
                 <CheckBox Content="Load everything into the target schema (ignore the dump's USE / CREATE DATABASE)" IsChecked="{Binding ForceTargetSchema}" />
                 <CheckBox Content="Continue after errors (they're listed below)" IsChecked="{Binding ContinueOnError}" />
             </StackPanel>

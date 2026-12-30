@@ -14,6 +14,7 @@ public sealed partial class ConnectionTile(ConnectionProfile profile, bool isOpe
     public string Name => Profile.Name;
     public string Summary => Profile.Summary;
     public string? Version => Profile.LastServerVersion.Length > 0 ? Core.Db.ServerInfo.Parse(Profile.LastServerVersion).DisplayName : null;
+    public bool IsProduction => Profile.IsProduction;
     public string LastUsed => Profile.LastConnected is { } t ? "Last used " + t.ToLocalTime().ToString("g") : "Never connected";
     public bool IsOpen { get; } = isOpen;
 }
@@ -138,7 +139,7 @@ public sealed partial class HomeViewModel : ObservableObject
             var imported = WorkbenchImporter.Read(path);
             var store = _shell.Connections.Store;
             var fresh = imported.Where(i => store.Find(i.Profile.Id) is null &&
-                                            !store.Connections.Any(c => c.Host == i.Profile.Host && c.Port == i.Profile.Port && c.User == i.Profile.User)).ToList();
+                                            !store.Connections.Any(c => c.Socket == i.Profile.Socket && c.Host == i.Profile.Host && c.Port == i.Profile.Port && c.User == i.Profile.User)).ToList();
             foreach (var i in fresh) store.Connections.Add(i.Profile);
             store.Save();
             var passwords = await WorkbenchImporter.CopyPasswordsAsync(fresh, _shell.Connections.Secrets);
@@ -151,6 +152,38 @@ public sealed partial class HomeViewModel : ObservableObject
         {
             await _shell.Dialogs.ShowErrorAsync("Import from Workbench", e.Message);
         }
+    }
+
+    [RelayCommand]
+    private async Task BackupConnections()
+    {
+        var store = _shell.Connections.Store;
+        var path = await _shell.Dialogs.PickSaveFileAsync("Back up connections", "connections-backup.json", ("Connections backup", ["*.json"]));
+        if (path is null) return;
+        try
+        {
+            AppPaths.WriteAtomic(path, ConnectionBackup.Write(store.Connections));
+            await _shell.Dialogs.ShowInfoAsync("Back up connections", $"{store.Connections.Count} connection(s) saved. Passwords aren't in the file: they stay in this computer's keyring.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await _shell.Dialogs.ShowErrorAsync("Back up connections", e.Message); }
+    }
+
+    [RelayCommand]
+    private async Task RestoreConnections()
+    {
+        var path = await _shell.Dialogs.PickOpenFileAsync("Restore connections", ("Connections backup", ["*.json"]));
+        if (path is null) return;
+        try
+        {
+            var store = _shell.Connections.Store;
+            var read = ConnectionBackup.Read(await File.ReadAllTextAsync(path));
+            var fresh = read.Where(p => store.Find(p.Id) is null).ToList();   // the ones here are never overwritten
+            store.Connections.AddRange(fresh);
+            store.Save();
+            await _shell.Dialogs.ShowInfoAsync("Restore connections", $"Added {fresh.Count} connection(s)" +
+                (read.Count > fresh.Count ? $"; {read.Count - fresh.Count} are already here and were left as they are" : "") + ". You'll be asked for passwords when connecting.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { await _shell.Dialogs.ShowErrorAsync("Restore connections", e.Message); }
     }
 
     public void Detach() => _shell.Connections.Store.Changed -= Rebuild;

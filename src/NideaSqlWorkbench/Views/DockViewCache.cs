@@ -12,7 +12,8 @@ namespace NideaSqlWorkbench.Views;
 /// DockControl). A view is made once and moved, so a tab keeps its state (caret, scroll, results) when dragged to
 /// another tab strip or torn off into its own window. Anything else Dock asks for goes to Dock's normal cache.
 /// </summary>
-public sealed class DockViewCache(NavigatorViewModel navigator, InformationViewModel information, OutputViewModel output, HistoryViewModel history)
+public sealed class DockViewCache(NavigatorViewModel navigator, InformationViewModel information, OutputViewModel output, HistoryViewModel history,
+    SnippetsViewModel snippets, SqlHelpViewModel help)
     : IControlRecycling
 {
     private readonly ControlRecycling _dockControls = new();
@@ -54,10 +55,20 @@ public sealed class DockViewCache(NavigatorViewModel navigator, InformationViewM
             DataExportViewModel de => new DataExportView { DataContext = de },
             DataImportViewModel di => new DataImportView { DataContext = di },
             TableDataImportViewModel ti => new TableDataImportView { DataContext = ti },
+            ServerLogsViewModel sl => new ServerLogsView { DataContext = sl },
+            OptionsFileViewModel of => new OptionsFileView { DataContext = of },
+            ServiceControlViewModel sc => new ServiceControlView { DataContext = sc },
+            PerformanceReportsViewModel pr => new PerformanceReportsView { DataContext = pr },
+            PerformanceSetupViewModel ps => new PerformanceSetupView { DataContext = ps },
+            SchemaCompareViewModel cmp => new SchemaCompareView { DataContext = cmp },
+            SchemaCopyViewModel cp => new SchemaCopyView { DataContext = cp },
+            DataSearchViewModel ds => new DataSearchView { DataContext = ds },
             ToolDockable { Id: ToolIds.Navigator } => new NavigatorView { DataContext = navigator },
             ToolDockable { Id: ToolIds.Information } => new InformationView { DataContext = information },
             ToolDockable { Id: ToolIds.Output } => new OutputView { DataContext = output },
             ToolDockable { Id: ToolIds.History } => new HistoryView { DataContext = history },
+            ToolDockable { Id: ToolIds.Snippets } => new SnippetsView { DataContext = snippets },
+            ToolDockable { Id: ToolIds.Help } => new SqlHelpView { DataContext = help },
             _ => null,
         };
         if (view is not null) _views[key] = view;

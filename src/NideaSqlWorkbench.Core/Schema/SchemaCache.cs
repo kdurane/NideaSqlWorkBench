@@ -209,6 +209,19 @@ public sealed class SchemaCache(DbSession? session)
         catch (MySqlConnector.MySqlException) { return [with(StringComparer.OrdinalIgnoreCase)]; }
     }
 
+    /// <summary>CHECK constraints on the whole table (CONSTRAINT x CHECK …) by name: a MODIFY leaves them alone.</summary>
+    public async Task<Dictionary<string, string>> GetTableChecksAsync(string schema, string table, CancellationToken ct = default)
+    {
+        try
+        {
+            return (await Session.QueryAsync(
+                    "SELECT CONSTRAINT_NAME, CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = @s AND TABLE_NAME = @t AND LEVEL = 'Table'",
+                    ct, ("@s", schema), ("@t", table)))
+                .ToDictionary(r => (string)r[0]!, r => (string)r[1]!, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (MySqlConnector.MySqlException) { return [with(StringComparer.OrdinalIgnoreCase)]; }
+    }
+
     public async Task<List<ForeignKeyInfo>> GetForeignKeysAsync(string schema, string table, CancellationToken ct = default)
     {
         var rows = await Session.QueryAsync(

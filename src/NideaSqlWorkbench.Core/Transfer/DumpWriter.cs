@@ -279,7 +279,7 @@ public sealed class DumpWriter(DbEndpoint endpoint)
                     continue;
                 }
                 object? v;
-                try { v = r.IsDBNull(i) ? null : r.GetValue(i); }
+                try { v = r.IsDBNull(i) ? null : DbSession.PlainDate(r, i, r.GetValue(i)); }
                 catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { v = r.GetString(i); }
                 sb.Append(SqlQuote.DumpLiteral(v));
             }

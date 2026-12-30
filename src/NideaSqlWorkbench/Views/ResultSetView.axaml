@@ -12,6 +12,12 @@
             DockPanel.Dock="Top"
             IsVisible="{Binding $parent[v:ResultSetView].ShowToolbar}">
             <StackPanel Orientation="Horizontal" Spacing="2">
+                <ComboBox
+                    Classes="compact"
+                    ItemsSource="{Binding Views}"
+                    SelectedItem="{Binding View}"
+                    ToolTip.Tip="How to show this result" />
+                <Separator />
                 <PathIcon
                     Width="13"
                     Height="13"
@@ -102,35 +108,46 @@
                     Text="{Binding Status}" />
             </StackPanel>
         </Border>
-        <c:DataGridView
-            Name="Grid"
-            CellFontFamily="{DynamicResource GridFontFamily}"
-            CellFontSize="{DynamicResource GridFontSize}"
-            Source="{Binding}">
-            <c:DataGridView.ContextMenu>
-                <ContextMenu>
-                    <MenuItem
-                        Click="OnCopy"
-                        Header="Copy"
-                        InputGesture="Ctrl+C" />
-                    <MenuItem
-                        Click="OnCopyWithHeaders"
-                        Header="Copy with Column Names"
-                        InputGesture="Ctrl+Shift+C" />
-                    <MenuItem Click="OnCopyInsert" Header="Copy Rows as INSERT" />
-                    <MenuItem Click="OnCopyField" Header="Copy Field (unquoted)" />
-                    <Separator />
-                    <MenuItem Click="OnViewValue" Header="Open Value in Viewer" />
-                    <MenuItem
-                        Click="OnSetNull"
-                        Header="Set Field to NULL"
-                        IsVisible="{Binding !IsReadOnly}" />
-                    <MenuItem
-                        Click="OnDeleteRows"
-                        Header="Delete Row(s)"
-                        IsVisible="{Binding !IsReadOnly}" />
-                </ContextMenu>
-            </c:DataGridView.ContextMenu>
-        </c:DataGridView>
+        <Panel>
+            <c:DataGridView
+                Name="Grid"
+                CellFontFamily="{DynamicResource GridFontFamily}"
+                CellFontSize="{DynamicResource GridFontSize}"
+                Source="{Binding}">
+                <c:DataGridView.ContextMenu>
+                    <ContextMenu Opening="OnMenuOpening">
+                        <MenuItem Click="OnCopy" Header="Copy" InputGesture="Ctrl+C" />
+                        <MenuItem Click="OnCopyWithHeaders" Header="Copy with Column Names" InputGesture="Ctrl+Shift+C" />
+                        <MenuItem Click="OnCopyField" Header="Copy Field (unquoted)" />
+                        <MenuItem Header="Copy As">
+                            <MenuItem Click="OnCopyAs" Header="INSERT Statement (whole rows)" Tag="Insert" />
+                            <MenuItem Click="OnCopyAs" Header="UPDATE Statements (whole rows)" Tag="Update" />
+                            <MenuItem Click="OnCopyAs" Header="IN (…) List" Tag="InList" />
+                            <Separator />
+                            <MenuItem Click="OnCopyAs" Header="CSV" Tag="Csv" />
+                            <MenuItem Click="OnCopyAs" Header="JSON" Tag="Json" />
+                            <MenuItem Click="OnCopyAs" Header="Markdown Table" Tag="Markdown" />
+                            <MenuItem Click="OnCopyAs" Header="Text Table" Tag="TextTable" />
+                            <MenuItem Click="OnCopyAs" Header="Vertical Text" Tag="Vertical" />
+                        </MenuItem>
+                        <Separator />
+                        <MenuItem Name="PasteItem" Click="OnPaste" Header="Paste" InputGesture="Ctrl+V" />
+                        <MenuItem Name="PasteRowsItem" Click="OnPasteRows" Header="Paste as New Rows" />
+                        <MenuItem Name="DuplicateItem" Click="OnDuplicateRows" Header="Duplicate Row(s)" />
+                        <Separator />
+                        <MenuItem Click="OnViewValue" Header="Open Value in Viewer" />
+                        <MenuItem Click="OnSaveValue" Header="Save Value to File…" />
+                        <MenuItem Name="LoadItem" Click="OnLoadValue" Header="Load Value from File…" />
+                        <MenuItem Name="NullItem" Click="OnSetNull" Header="Set Field to NULL" />
+                        <MenuItem Name="DeleteItem" Click="OnDeleteRows" Header="Delete Row(s)" />
+                    </ContextMenu>
+                </c:DataGridView.ContextMenu>
+            </c:DataGridView>
+            <ContentControl
+                Name="Other"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch"
+                IsVisible="False" />
+        </Panel>
     </DockPanel>
 </UserControl>

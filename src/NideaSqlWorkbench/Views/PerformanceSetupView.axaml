@@ -1,0 +1,71 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.PerformanceSetupView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:PerformanceSetupViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel Margin="16,12">
+        <StackPanel Margin="0,0,0,10" DockPanel.Dock="Top" Spacing="2">
+            <TextBlock Classes="title" Text="Performance Schema Setup" />
+            <TextBlock Classes="muted" Text="Instruments measure what the server does; consumers keep what they measure, for the Performance Reports." TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Note}" TextWrapping="Wrap" />
+            <TextBlock Classes="error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding Error}" TextWrapping="Wrap" />
+        </StackPanel>
+        <DockPanel Margin="0,10,0,0" DockPanel.Dock="Bottom" IsEnabled="{Binding IsOn}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Classes="dialog" Command="{Binding RefreshCommand}" Content="Reload" />
+                <Button Classes="dialog accent" Command="{Binding ApplyCommand}" Content="Apply…" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding ClearStatisticsCommand}" Content="Clear Statistics…" />
+                <Button Command="{Binding ResetSetupCommand}" Content="Reset to Defaults…" />
+            </StackPanel>
+        </DockPanel>
+        <Grid ColumnDefinitions="360,4,*" IsEnabled="{Binding IsOn}">
+            <DockPanel>
+                <TextBlock Margin="0,0,0,4" Classes="header" DockPanel.Dock="Top" Text="CONSUMERS" />
+                <DataGrid CanUserSortColumns="False" AutoGenerateColumns="False" ItemsSource="{Binding Consumers}">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Width="64" Header="On">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="vm:InstrumentRow">
+                                    <CheckBox IsChecked="{Binding Enabled}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Width="*" x:DataType="vm:InstrumentRow" Binding="{Binding Name}" Header="Consumer" IsReadOnly="True" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+            <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+            <DockPanel Grid.Column="2" Margin="8,0,0,0">
+                <StackPanel Margin="0,0,0,4" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8">
+                    <TextBlock VerticalAlignment="Center" Classes="header" Text="INSTRUMENTS" />
+                    <TextBox Width="240" PlaceholderText="Filter (statement/, wait/io…)" Text="{Binding Filter, Delay=250}" />
+                    <Button Command="{Binding EnableShownCommand}" Content="Turn On All Shown" />
+                    <Button Command="{Binding DisableShownCommand}" Content="Turn Off All Shown" />
+                </StackPanel>
+                <DataGrid CanUserSortColumns="False" AutoGenerateColumns="False" ItemsSource="{Binding Instruments}">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Width="64" Header="On">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="vm:InstrumentRow">
+                                    <CheckBox IsChecked="{Binding Enabled}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Width="86" Header="Timed">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="vm:InstrumentRow">
+                                    <CheckBox IsChecked="{Binding Timed}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Width="*" x:DataType="vm:InstrumentRow" Binding="{Binding Name}" Header="Instrument" IsReadOnly="True" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

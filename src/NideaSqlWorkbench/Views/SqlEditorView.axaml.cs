@@ -22,16 +22,27 @@ public partial class SqlEditorView : UserControl, ISqlEditorView
     public SqlEditorView()
     {
         InitializeComponent();
-        _support = new SqlEditorSupport(Editor, () => _vm?.Completion, () => _vm?.CurrentSchema, () => _vm?.Settings.App.AutoCompletion ?? false);
+        _support = new SqlEditorSupport(Editor, () => _vm?.Completion, () => _vm?.CurrentSchema, () => _vm?.Settings.App.AutoCompletion ?? false)
+        {
+            BackslashEscapes = () => _vm?.BackslashEscapes ?? true,
+            Syntax = () => _vm?.Syntax,
+        };
+        var caretRest = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        caretRest.Tick += (_, _) => { caretRest.Stop(); _vm?.CaretSettled(); };
+        Editor.TextArea.Caret.PositionChanged += (_, _) => { caretRest.Stop(); caretRest.Start(); };
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Splitter.DragCompleted += (_, _) => _resultsHeight = Split.RowDefinitions[2].Height;
         _support.ExtraMenuItems = () => _vm is not { } vm ? [] :
         [
             new MenuItem { Header = "Execute Current Statement", InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Control), Command = vm.ExecuteCurrentCommand },
             new MenuItem { Header = "Execute All or Selection", InputGesture = new KeyGesture(Key.Enter, KeyModifiers.Control | KeyModifiers.Shift), Command = vm.ExecuteAllCommand },
+            new MenuItem { Header = "Execute All or Selection to Text", Command = vm.ExecuteAllToTextCommand },
+            new MenuItem { Header = "Execute Current Statement, Vertical Text", Command = vm.ExecuteCurrentVerticalCommand },
             new MenuItem { Header = "Explain Current Statement", InputGesture = new KeyGesture(Key.X, KeyModifiers.Control | KeyModifiers.Alt), Command = vm.ExplainCommand },
             new Separator(),
             new MenuItem { Header = "Beautify / Reformat", InputGesture = new KeyGesture(Key.B, KeyModifiers.Control), Command = vm.BeautifyCommand },
+            new MenuItem { Header = "Save as Snippet…", Command = vm.SaveSnippetCommand },
+            new MenuItem { Header = "Help on This Word", InputGesture = new KeyGesture(Key.F1), Command = vm.HelpCommand },
         ];
     }
 
@@ -117,11 +128,22 @@ public partial class SqlEditorView : UserControl, ISqlEditorView
             case Key.Enter when ctrl: _vm.ExecuteCurrentCommand.Execute(null); break;
             case Key.X when ctrl && alt: _vm.ExplainCommand.Execute(null); break;
             case Key.B when ctrl: _vm.BeautifyCommand.Execute(null); break;
+            case Key.F1: _vm.HelpCommand.Execute(null); break;
             case Key.F5 when !ctrl: _vm.ExecuteAllCommand.Execute(null); break;
             default: return;
         }
         e.Handled = true;
     }
+
+    private void ForResult(object? sender, Func<SqlEditorViewModel, CommunityToolkit.Mvvm.Input.IAsyncRelayCommand> command)
+    {
+        if (_vm is { } vm && (sender as Control)?.DataContext is ResultSetViewModel r) command(vm).Execute(r);
+    }
+
+    private void OnRenameResult(object? sender, RoutedEventArgs e) => ForResult(sender, vm => vm.RenameResultCommand);
+    private void OnCloseResult(object? sender, RoutedEventArgs e) => ForResult(sender, vm => vm.CloseResultCommand);
+    private void OnCloseOtherResults(object? sender, RoutedEventArgs e) => ForResult(sender, vm => vm.CloseOtherResultsCommand);
+    private void OnCloseAllResults(object? sender, RoutedEventArgs e) => ForResult(sender, vm => vm.CloseAllResultsCommand);
 
     private void OnFind(object? sender, RoutedEventArgs e) => _support.OpenSearch();
 }

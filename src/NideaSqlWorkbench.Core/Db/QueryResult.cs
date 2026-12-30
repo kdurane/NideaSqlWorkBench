@@ -38,6 +38,8 @@ public sealed class QueryResult
     public List<(string Level, int Code, string Message)> Warnings { get; } = [];
     public TimeSpan Duration { get; set; }       // until the first row / the server's reply
     public TimeSpan FetchDuration { get; set; }  // reading all rows
+    /// <summary>What the server did for it (Handler_read_next, Created_tmp_tables…), when <see cref="DbSession.CollectStats"/> is on.</summary>
+    public IReadOnlyList<(string Name, long Value)> Stats { get; set; } = [];
     public string? Error { get; set; }
     public int ErrorCode { get; set; }
     public bool Cancelled { get; set; }

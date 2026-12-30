@@ -15,7 +15,11 @@ public partial class ObjectEditorView : UserControl
     public ObjectEditorView()
     {
         InitializeComponent();
-        _support = new SqlEditorSupport(Editor, () => _vm?.Completion, () => _vm?.Schema, () => _vm?.AutoCompletion ?? false);
+        _support = new SqlEditorSupport(Editor, () => _vm?.Completion, () => _vm?.Schema, () => _vm?.AutoCompletion ?? false)
+        {
+            OneStatement = true,
+            Syntax = () => _vm?.Connection?.Syntax,
+        };
         _support.ExtraMenuItems = () => _vm is not { } vm ? [] :
         [
             new MenuItem { Header = "Beautify / Reformat", InputGesture = new KeyGesture(Key.B, KeyModifiers.Control), Command = vm.BeautifyCommand },

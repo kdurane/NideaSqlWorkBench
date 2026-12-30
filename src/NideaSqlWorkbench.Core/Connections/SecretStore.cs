@@ -102,8 +102,11 @@ internal sealed class MacKeychainStore : ISecretStore
 
     public async Task<bool> SetAsync(string service, string account, string secret, string label)
     {
-        var (exit, _) = await Proc.RunAsync("security", ["add-generic-password", "-U", "-s", service, "-a", account, "-l", label, "-w", secret]);
-        return exit == 0;
+        // through its command prompt: on the command line the password would show in the process list to every user
+        if (secret.AsSpan().IndexOfAny('\n', '\r', '\0') >= 0) return false;   // it reads one command per line
+        static string Q(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        await Proc.RunAsync("security", ["-i"], $"add-generic-password -U -s {Q(service)} -a {Q(account)} -l {Q(label.ReplaceLineEndings(" "))} -w {Q(secret)}\n");
+        return await GetAsync(service, account) == secret;   // the prompt's exit code doesn't say whether the command worked
     }
 
     public Task RemoveAsync(string service, string account) =>

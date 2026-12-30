@@ -173,10 +173,16 @@
                             SelectedItem="{Binding Settings.RowLimit}" />
                     </Grid>
                     <CheckBox Content="Complete names while typing (Ctrl+Space always works)" IsChecked="{Binding Settings.AutoCompletion}" />
+                    <CheckBox Content="Underline syntax errors while typing (the server checks each statement, without running it)" IsChecked="{Binding Settings.SyntaxCheck}" />
+                    <CheckBox Content="Show marks for folding statements and blocks" IsChecked="{Binding Settings.CodeFolding}" />
                     <CheckBox Content="Keywords in upper case (completion, beautify)" IsChecked="{Binding Settings.UpperCaseKeywords}" />
                     <CheckBox Content="Show line numbers" IsChecked="{Binding Settings.ShowLineNumbers}" />
                     <CheckBox Content="Keywords in bold" IsChecked="{Binding Settings.BoldKeywords}" />
                     <CheckBox Content="Continue running a script after an error" IsChecked="{Binding Settings.ContinueOnError}" />
+                    <Grid Classes="form" ColumnDefinitions="Auto,140">
+                        <TextBlock Text="Keep idle connections alive: ping after (seconds, 0 = never)" />
+                        <NumericUpDown Grid.Column="1" FormatString="0" Maximum="86400" Minimum="0" Value="{Binding Settings.KeepAliveSeconds}" />
+                    </Grid>
                     <CheckBox Content="Safe updates: refuse UPDATE / DELETE without a key in WHERE (new tabs)" IsChecked="{Binding Settings.SafeUpdates}" />
                 </StackPanel>
             </TabItem>

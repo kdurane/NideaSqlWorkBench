@@ -148,11 +148,32 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
         return begin.Length == 0 ? SqlFormatter.Format(ddl) : ddl[..begin.Start].TrimEnd() + "\n" + RoutineFormatter.Format(ddl[begin.Start..]);
     }
 
+    private string? NewNameOrNull(string? name) => name is { Length: > 0 } && !name.Equals(OriginalName, StringComparison.Ordinal) ? name : null;
+
+    private async Task<bool> ExistsAsync(string name)
+    {
+        var sql = ObjectType switch
+        {
+            "VIEW" => "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = @s AND TABLE_NAME = @n",
+            "TRIGGER" => "SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = @s AND TRIGGER_NAME = @n",
+            "EVENT" => "SELECT 1 FROM information_schema.EVENTS WHERE EVENT_SCHEMA = @s AND EVENT_NAME = @n",
+            _ => $"SELECT 1 FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = @s AND ROUTINE_NAME = @n AND ROUTINE_TYPE = '{ObjectType}'",
+        };
+        // renaming only the case (Foo to foo) finds the object itself
+        if (name.Equals(OriginalName, StringComparison.OrdinalIgnoreCase) && (_connection.LowerCaseNames != 0 || ObjectType is "PROCEDURE" or "FUNCTION" or "EVENT")) return false;
+        try { return await _connection.Meta.ScalarAsync(sql, default, ("@s", Schema), ("@n", name)) is not null; }
+        catch (MySqlConnector.MySqlException) { return false; }
+    }
+
     [RelayCommand]
     private async Task Apply()
     {
         Error = "";
         var statements = ObjectScript.ForApply(Document.Text, ObjectType, OriginalName, _connection.IsMariaDb);
+        // CREATE OR REPLACE (or the DROP before it) would quietly take the place of another object of that name
+        if (NewNameOrNull(ObjectScript.ParseName(Document.Text, ObjectType)) is { } taken && await ExistsAsync(taken) &&
+            !await _shell.Dialogs.ConfirmAsync("Name in use", $"{Schema} already has a {ObjectType.ToLowerInvariant()} called {taken}. Applying this REPLACES it, and its definition is lost.", "Replace it"))
+            return;
         // a rename drops the original: say so in words, not only in the SQL
         var newName = ObjectScript.ParseName(Document.Text, ObjectType);
         var message = ObjectScript.IsRename(ObjectType, OriginalName, newName)
@@ -209,14 +230,17 @@ public sealed partial class ObjectEditorViewModel : WorkbenchDocument, ISavedTab
     private async Task SaveToFile()
     {
         var path = await _shell.Dialogs.PickSaveFileAsync("Save DDL", (ParsedName.Length > 0 ? ParsedName : "object") + ".sql", ("SQL", ["*.sql"]));
-        if (path is not null) await File.WriteAllTextAsync(path, Document.Text + "\n");
+        if (path is null) return;
+        var text = Document.Text + "\n";
+        try { await Task.Run(() => Core.Text.TextFile.Write(path, text, Core.Text.FileEncoding.Utf8)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await _shell.Dialogs.ShowErrorAsync("Save DDL", e.Message); }
     }
 
     [RelayCommand]
     private async Task LoadFromFile()
     {
         var path = await _shell.Dialogs.PickOpenFileAsync("Load DDL", ("SQL", ["*.sql"]), ("All files", ["*"]));
-        if (path is not null) Document.Text = (await File.ReadAllTextAsync(path)).Trim();
+        if (path is not null && await ScriptFiles.OpenAsync(_shell.Dialogs, path, "Load DDL") is { } script) Document.Text = script.Text.Trim();
     }
 
     public SavedTab ToSavedTab() => new()

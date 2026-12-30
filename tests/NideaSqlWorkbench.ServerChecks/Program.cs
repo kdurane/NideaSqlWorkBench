@@ -10,6 +10,17 @@ var parts = new Dictionary<string, Action<CheckContext>>
     ["objects"] = ObjectChecks.Run,
     ["dump"] = DumpChecks.Run,
     ["import"] = ImportChecks.Run,
+    ["bytes"] = DumpBytesChecks.Run,
+    ["safety"] = SafetyChecks.Run,
+    ["users"] = UserChecks.Run,
+    ["tools"] = CoreToolChecks.Run,
+    ["ssh"] = SshChecks.Run,
+    ["pages"] = PageChecks.Run,
+    ["ui-close"] = UiChecks.RunClose,
+    ["ui-editor"] = UiChecks.RunEditor,
+    ["ui-server"] = UiChecks.RunServerPages,
+    ["ui-schema"] = UiChecks.RunPages,
+    ["ui-dialogs"] = UiChecks.RunDialogs,
 };
 
 if (args is ["--one", var onePort, var onePart])
@@ -31,7 +42,7 @@ if (ports.Count == 0 || args.Any(a => a != "-v" && !ports.Contains(a) && !wanted
     return 2;
 }
 
-var runs = ports.SelectMany(port => (wanted.Count > 0 ? wanted : [.. parts.Keys]).Select(part => RunOneAsync(port, part))).ToList();
+var runs = ports.SelectMany(port => (wanted.Count > 0 ? wanted : [.. parts.Keys.Where(p => p != "ssh")]).Select(part => RunOneAsync(port, part))).ToList();
 var failed = 0;
 foreach (var run in runs)
 {

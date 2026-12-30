@@ -18,6 +18,9 @@ public static class ServerErrors
             // a row that another connection changed after this transaction's snapshot was taken
             RecordChangedSinceRead => m.Message + "\n\nAnother connection changed this row after your transaction started "
                 + "(innodb_snapshot_isolation stops it being overwritten). ROLLBACK, read the row again and redo the change.",
+            // sql_safe_updates (Settings > SQL Editor > Safe updates)
+            1175 => m.Message + "\n\nSafe updates is on: UPDATE and DELETE need a key column in WHERE, or a LIMIT. Add one, or if you do mean "
+                + "every row, run SET sql_safe_updates = 0 in this tab first (Settings > SQL Editor turns it off for new tabs).",
             _ => m.Message,
         };
     }

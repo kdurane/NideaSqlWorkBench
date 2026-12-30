@@ -34,6 +34,14 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
     [ObservableProperty]
     public partial bool ContinueOnError { get; set; }
 
+    /// <summary>The files' character set, for dumps that don't say (most start with SET NAMES).</summary>
+    public static string[] Charsets { get; } =
+        ["As the file says (else utf8mb4)", "latin1 (Western European)", "latin2 (Central European)", "cp1250 (Central European)", "cp1251 (Cyrillic)", "koi8r (Cyrillic)",
+         "greek", "hebrew", "latin5 (Turkish)", "latin7 (Baltic)", "cp850 (DOS)", "ujis (Japanese EUC)", "euckr (Korean EUC)", "binary (bytes as they are)"];
+
+    [ObservableProperty]
+    public partial int CharsetIndex { get; set; }
+
     [ObservableProperty]
     public partial bool IsRunning { get; set; }
 
@@ -88,6 +96,10 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
             await Shell.Dialogs.ShowInfoAsync("Data Import", "Choose a dump file or folder first.");
             return;
         }
+        var into = TargetSchema.Length > 0 ? ForceTargetSchema ? $"schema {TargetSchema}" : $"schema {TargetSchema}, and any others the dump names" : "the schemas the dump names";
+        if (!await Shell.Dialogs.ConfirmAsync("Data Import",
+                $"Load {(Files.Count == 1 ? System.IO.Path.GetFileName(Files[0]) : $"{Files.Count} files")} into {into}, on {Conn.Where}?\n\nTables that the dump also has are usually dropped and created again.", "Start Import"))
+            return;
         _cts = new CancellationTokenSource();
         IsRunning = true;
         Progress = 0;
@@ -109,6 +121,7 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
                 TargetSchema = TargetSchema.Length > 0 ? TargetSchema : null,
                 ForceTargetSchema = ForceTargetSchema && TargetSchema.Length > 0,
                 ContinueOnError = ContinueOnError,
+                FileCharset = CharsetIndex == 0 ? null : Charsets[CharsetIndex].Split(' ')[0],
             };
             var result = await Task.Run(() => restorer.RestoreAsync(options, progress,
                 line => Avalonia.Threading.Dispatcher.UIThread.Post(() => Log += line + "\n"), _cts.Token));
@@ -141,4 +154,8 @@ public sealed partial class DataImportViewModel : AdminPageViewModel
 
     [RelayCommand]
     private void Cancel() => _cts?.Cancel();
+
+    protected override string? RunningWork => IsRunning ? "The restore (what it has loaded so far stays, the rest is missing)" : null;
+    protected override void StopWork() => _cts?.Cancel();
+    public override void Closed() => _cts?.Cancel();
 }

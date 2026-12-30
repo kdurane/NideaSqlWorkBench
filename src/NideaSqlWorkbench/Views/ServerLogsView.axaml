@@ -1,0 +1,33 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.ServerLogsView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:ServerLogsViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <TabStrip SelectedIndex="{Binding TabIndex}">
+                    <TabStripItem MinHeight="26" Padding="10,2" Content="Error Log" FontSize="12.5" />
+                    <TabStripItem MinHeight="26" Padding="10,2" Content="Slow Queries" FontSize="12.5" />
+                    <TabStripItem MinHeight="26" Padding="10,2" Content="General Log" FontSize="12.5" />
+                </TabStrip>
+                <Separator />
+                <TextBox Width="220" PlaceholderText="Show lines with…" Text="{Binding Filter, Delay=250}" />
+                <Button Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Read the log again">
+                    <PathIcon Data="{StaticResource Icon.Refresh}" />
+                </Button>
+                <Button Command="{Binding ToggleLogCommand}" Content="{Binding Switch}" IsVisible="{Binding Switch, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Status}" />
+            </StackPanel>
+        </Border>
+        <TextBlock Margin="10,6" Classes="muted" DockPanel.Dock="Top" Text="{Binding Where}" TextWrapping="Wrap" />
+        <SelectableTextBlock Margin="10,0,10,8" DockPanel.Dock="Top" Foreground="{DynamicResource AppErrorBrush}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding Error}" TextWrapping="Wrap" />
+        <Panel>
+            <TextBox Name="LogText" AcceptsReturn="True" BorderThickness="0" FontFamily="{DynamicResource EditorFontFamily}" FontSize="{DynamicResource OutputFontSize}" IsReadOnly="True" IsVisible="{Binding ShowText}" Text="{Binding Text}" VerticalContentAlignment="Top" />
+            <v:ResultSetView DataContext="{Binding Rows}" IsVisible="{Binding $parent[UserControl].((vm:ServerLogsViewModel)DataContext).ShowText, Converter={x:Static BoolConverters.Not}, FallbackValue=False}" ShowToolbar="False" />
+        </Panel>
+    </DockPanel>
+</UserControl>

@@ -734,7 +734,7 @@
                         VerticalAlignment="Top"
                         Classes="form"
                         ColumnDefinitions="Auto,240,*"
-                        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                         <Grid.Styles>
                             <Style Selector="TextBlock.hint">
                                 <Setter Property="Margin" Value="14,3,0,3" />
@@ -817,8 +817,108 @@
                             Grid.Column="2"
                             Classes="muted hint"
                             Text="MyISAM / Aria: write index changes when the table is closed, not on every update. Faster writes; a crash can leave the indexes to repair." />
+                        <TextBlock Grid.Row="6" Text="ALTER Algorithm" />
+                        <ComboBox
+                            Grid.Row="6"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Classes="compact"
+                            ItemsSource="{Binding Algorithms}"
+                            SelectedItem="{Binding Algorithm}" />
+                        <TextBlock
+                            Grid.Row="6"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="How the next Apply changes the table. Empty: the server picks the cheapest way it can. INSTANT or NOCOPY: refuse rather than rebuild a big table." />
+                        <TextBlock Grid.Row="7" Text="ALTER Lock" />
+                        <ComboBox
+                            Grid.Row="7"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Classes="compact"
+                            ItemsSource="{x:Static vm:TableEditorViewModel.Locks}"
+                            SelectedItem="{Binding LockType}" />
+                        <TextBlock
+                            Grid.Row="7"
+                            Grid.Column="2"
+                            Classes="muted hint"
+                            Text="What others may do meanwhile. Empty: as much as possible. NONE: refuse if reads or writes would have to wait. SHARED: reads only. EXCLUSIVE: nothing." />
                     </Grid>
                 </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Partitioning">
+                <DockPanel Margin="14" DataContext="{Binding Partitioning}">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12">
+                        <CheckBox Content="Partition this table" IsChecked="{Binding Enabled}" />
+                        <Button Command="{Binding ToggleTextCommand}" Content="Edit as Text / Boxes" IsVisible="{Binding Enabled}" />
+                        <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Note}" />
+                    </StackPanel>
+                    <Grid
+                        Margin="0,8,0,0"
+                        Classes="form"
+                        ColumnDefinitions="Auto,240,Auto,280,Auto,120"
+                        DockPanel.Dock="Top"
+                        IsVisible="{Binding ShowBoxes}"
+                        RowDefinitions="Auto,Auto">
+                        <TextBlock Text="Partition by" />
+                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" Classes="compact" ItemsSource="{x:Static vm:PartitionEditorViewModel.Methods}" SelectedItem="{Binding Method}" />
+                        <TextBlock Grid.Column="2" Margin="12,3" Text="of" />
+                        <TextBox Grid.Column="3" Classes="compact" PlaceholderText="{Binding ExpressionHint}" Text="{Binding Expression}" ToolTip.Tip="{Binding ExpressionHint}" />
+                        <TextBlock Grid.Column="4" Margin="12,3" IsVisible="{Binding ShowCount}" Text="Partitions" />
+                        <NumericUpDown Grid.Column="5" FormatString="0" IsVisible="{Binding ShowCount}" Maximum="8192" Minimum="1" Value="{Binding Count}" />
+                        <TextBlock Grid.Row="1" Text="Subpartition by" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" Classes="compact" ItemsSource="{x:Static vm:PartitionEditorViewModel.SubMethods}" SelectedItem="{Binding SubMethod}" />
+                        <TextBlock Grid.Row="1" Grid.Column="2" Margin="12,3" IsVisible="{Binding HasSub}" Text="of" />
+                        <TextBox Grid.Row="1" Grid.Column="3" Classes="compact" IsVisible="{Binding HasSub}" Text="{Binding SubExpression}" />
+                        <TextBlock Grid.Row="1" Grid.Column="4" Margin="12,3" IsVisible="{Binding HasSub}" Text="Subpartitions" />
+                        <NumericUpDown Grid.Row="1" Grid.Column="5" FormatString="0" IsVisible="{Binding HasSub}" Maximum="1024" Minimum="1" Value="{Binding SubCount}" />
+                    </Grid>
+                    <TextBlock
+                        Margin="0,8"
+                        Classes="muted"
+                        DockPanel.Dock="Bottom"
+                        FontSize="11.5"
+                        IsVisible="{Binding Enabled}"
+                        Text="Every unique key has to include the partitioning columns, and partitioned tables can't have foreign keys. Changing the partitioning copies the table, except for partitions added at the end. Removing one from the list keeps its rows (they move to the others); Drop with Its Rows doesn't."
+                        TextWrapping="Wrap" />
+                    <Panel>
+                        <DockPanel Margin="0,10,0,0" IsVisible="{Binding ShowPartitions}">
+                            <Border Classes="toolbar" DockPanel.Dock="Top">
+                                <StackPanel Orientation="Horizontal" Spacing="1">
+                                    <Button Classes="tool" Command="{Binding AddCommand}" ToolTip.Tip="Add a partition">
+                                        <PathIcon Classes="pageicon" Data="{StaticResource Icon.Plus}" />
+                                    </Button>
+                                    <Button Classes="tool" Command="{Binding RemoveCommand}" ToolTip.Tip="Take the partition off the list (its rows are kept)">
+                                        <PathIcon Classes="pageicon" Data="{StaticResource Icon.Minus}" />
+                                    </Button>
+                                    <Button Classes="tool" Command="{Binding MoveUpCommand}" Content="▲" ToolTip.Tip="Move up" />
+                                    <Button Classes="tool" Command="{Binding MoveDownCommand}" Content="▼" ToolTip.Tip="Move down" />
+                                    <Separator />
+                                    <Button Classes="tool" Command="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).TruncatePartitionCommand}" ToolTip.Tip="Delete every row in the selected partition, now">
+                                        <TextBlock Text="Empty Partition…" />
+                                    </Button>
+                                    <Button Classes="tool" Command="{Binding $parent[UserControl].((vm:TableEditorViewModel)DataContext).DropPartitionCommand}" ToolTip.Tip="Drop the selected partition and every row in it, now">
+                                        <TextBlock Text="Drop with Its Rows…" />
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                            <DataGrid AutoGenerateColumns="False" CanUserSortColumns="False" ItemsSource="{Binding Partitions}" SelectedItem="{Binding Selected}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Width="200" x:DataType="vm:PartitionRow" Binding="{Binding Name}" Header="Partition" />
+                                    <DataGridTextColumn Width="*" x:DataType="vm:PartitionRow" Binding="{Binding Values}" Header="Values: less than / in" />
+                                    <DataGridTextColumn Width="260" x:DataType="vm:PartitionRow" Binding="{Binding Comment}" Header="Comment" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <TextBox
+                            Margin="0,10,0,0"
+                            VerticalContentAlignment="Top"
+                            AcceptsReturn="True"
+                            FontFamily="{DynamicResource EditorFontFamily}"
+                            IsVisible="{Binding ShowText}"
+                            Text="{Binding Text}" />
+                    </Panel>
+                </DockPanel>
             </TabItem>
             <TabItem Header="SQL Preview">
                 <TextBox

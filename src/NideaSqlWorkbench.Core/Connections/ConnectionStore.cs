@@ -41,9 +41,7 @@ public sealed class ConnectionStore
 
     public void Save()
     {
-        var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(Connections, JsonOptions));
-        File.Move(tmp, _path, overwrite: true);
+        AppPaths.WriteAtomic(_path, JsonSerializer.Serialize(Connections, JsonOptions));
         Changed?.Invoke();
     }
 

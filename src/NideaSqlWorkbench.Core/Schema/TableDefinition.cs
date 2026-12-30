@@ -166,12 +166,16 @@ public sealed record TableDef
     public IReadOnlyList<ColumnDef> Columns { get; init; } = [];
     public IReadOnlyList<IndexDef> Indexes { get; init; } = [];
     public IReadOnlyList<ForeignKeyDef> ForeignKeys { get; init; } = [];
+    /// <summary>The PARTITION BY clause (empty: not partitioned). See <see cref="PartitionScheme"/>.</summary>
+    public string Partitioning { get; init; } = "";
 
     /// <summary>Builds the definition of an existing table from the schema cache and per-table reads.</summary>
     /// <param name="checks">Column-level CHECK expressions by column name.</param>
+    /// <param name="partitioning">Its PARTITION BY clause (<see cref="PartitionScheme.ClauseOf"/>).</param>
     public static TableDef From(TableInfo t, IEnumerable<IndexInfo> indexes, IEnumerable<ForeignKeyInfo> fks,
-        IReadOnlyDictionary<string, string>? checks = null) => new()
+        IReadOnlyDictionary<string, string>? checks = null, string partitioning = "") => new()
         {
+            Partitioning = partitioning,
             Schema = t.Schema,
             Name = t.Name,
             Engine = t.Engine,
@@ -245,6 +249,10 @@ public sealed record TableDef
     }
 }
 
+public enum AlterKind { DropForeignKeys, Changes, Partitioning, Rename }
+
+public sealed record AlterStep(AlterKind Kind, string Sql);
+
 /// <summary>CREATE TABLE for a new table, ALTER TABLE for the differences between two definitions.</summary>
 public static class DdlGenerator
 {
@@ -259,6 +267,7 @@ public static class DdlGenerator
         sb.Append(string.Join(",\n  ", lines));
         sb.Append("\n)");
         sb.Append(TableOptions(t, null));
+        if (t.Partitioning.Trim().Length > 0) sb.Append('\n').Append(t.Partitioning.Trim());
         return sb.ToString();
     }
 
@@ -296,8 +305,15 @@ public static class DdlGenerator
     }
 
     /// <summary>The ALTER TABLE (and RENAME) turning <paramref name="old"/> into <paramref name="now"/>; empty if they're the same.</summary>
-    public static string AlterTable(TableDef old, TableDef now)
+    public static string AlterTable(TableDef old, TableDef now, string algorithm = "", string lockType = "") =>
+        string.Join(";\n", AlterSteps(old, now, algorithm, lockType).Select(s => s.Sql));
+
+    /// <summary>The statements <see cref="AlterTable"/> takes, in order, and what each does (each is final once it has run).</summary>
+    /// <param name="algorithm">ALGORITHM= for the main ALTER (INSTANT, NOCOPY, INPLACE, COPY; empty: the server picks). The server refuses it if it can't.</param>
+    /// <param name="lockType">LOCK= for it (NONE, SHARED, EXCLUSIVE; empty: the server picks).</param>
+    public static List<AlterStep> AlterSteps(TableDef old, TableDef now, string algorithm = "", string lockType = "")
     {
+        var steps = new List<AlterStep>();
         var parts = new List<string>();
         var table = SqlQuote.Qualified(old.Schema, old.Name);
 
@@ -362,20 +378,22 @@ public static class DdlGenerator
         var options = TableOptions(now, old).Trim();
         if (options.Length > 0) parts.Add(options);
 
-        var sb = new StringBuilder();
-        if (fkDrops.Count > 0)
-        {
-            sb.Append("ALTER TABLE ").Append(table).Append("\n  ").Append(string.Join(",\n  ", fkDrops));
-            if (parts.Count > 0) sb.Append(";\n");
-        }
+        if (fkDrops.Count > 0) steps.Add(new(AlterKind.DropForeignKeys, $"ALTER TABLE {table}\n  {string.Join(",\n  ", fkDrops)}"));
+        // partitioning goes in statements of its own: the online options and the other changes don't mix with it
+        var partitioning = PartitionScheme.Change(old.Partitioning, now.Partitioning);
+        var removing = partitioning is not null && now.Partitioning.Trim().Length == 0;
+        // off before the changes (a key may lose the column it needed), on after them (it may need the new key)
+        if (removing) steps.Add(new(AlterKind.Partitioning, $"ALTER TABLE {table} {partitioning}"));
         if (parts.Count > 0)
-            sb.Append("ALTER TABLE ").Append(table).Append("\n  ").Append(string.Join(",\n  ", parts));
-        if (!now.Name.Equals(old.Name, StringComparison.Ordinal))
         {
-            if (sb.Length > 0) sb.Append(";\n");
-            sb.Append("RENAME TABLE ").Append(table).Append(" TO ").Append(SqlQuote.Qualified(old.Schema, now.Name));
+            if (algorithm.Length > 0) parts.Add("ALGORITHM=" + algorithm);
+            if (lockType.Length > 0) parts.Add("LOCK=" + lockType);
+            steps.Add(new(AlterKind.Changes, $"ALTER TABLE {table}\n  {string.Join(",\n  ", parts)}"));
         }
-        return sb.ToString();
+        if (partitioning is not null && !removing) steps.Add(new(AlterKind.Partitioning, $"ALTER TABLE {table}\n{partitioning}"));
+        if (!now.Name.Equals(old.Name, StringComparison.Ordinal))
+            steps.Add(new(AlterKind.Rename, $"RENAME TABLE {table} TO {SqlQuote.Qualified(old.Schema, now.Name)}"));
+        return steps;
     }
 
     /// <summary>

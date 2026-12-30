@@ -1,0 +1,51 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.SqlHelpView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:SqlHelpViewModel"
+    Background="{DynamicResource GridBackgroundBrush}">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button Classes="tool" Command="{Binding BackCommand}" Content="◀" ToolTip.Tip="Back" />
+                <TextBox Name="SearchBox" Width="200" PlaceholderText="Topic (SELECT, DATE_ADD, contents…)" Text="{Binding Search}">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Command="{Binding GoCommand}" Gesture="Enter" />
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <Button Classes="tool" Command="{Binding GoCommand}" ToolTip.Tip="Look it up">
+                    <PathIcon Data="{StaticResource Icon.Find}" />
+                </Button>
+                <CheckBox Content="Follow the cursor" IsChecked="{Binding FollowCaret}" ToolTip.Tip="Show help for the word at the cursor as it moves" />
+                <Button Classes="tool" Command="{Binding OpenUrlCommand}" Content="Open in Browser" IsVisible="{Binding Url, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="{Binding Url}" />
+                <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Heading}" />
+            </StackPanel>
+        </Border>
+        <ScrollViewer>
+            <StackPanel Margin="10,6">
+                <SelectableTextBlock FontFamily="{DynamicResource EditorFontFamily}" FontSize="{DynamicResource OutputFontSize}" Text="{Binding Text}" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Topics}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Button
+                                Margin="2"
+                                Classes="tool"
+                                Command="{Binding $parent[v:SqlHelpView].((vm:SqlHelpViewModel)DataContext).OpenTopicCommand}"
+                                CommandParameter="{Binding}"
+                                Foreground="{DynamicResource AppAccentBrush}">
+                                <TextBlock Text="{Binding}" />
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

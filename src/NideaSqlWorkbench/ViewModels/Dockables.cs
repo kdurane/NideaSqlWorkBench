@@ -9,6 +9,8 @@ public static class ToolIds
     public const string Information = "Information";
     public const string Output = "Output";
     public const string History = "History";
+    public const string Snippets = "Snippets";
+    public const string Help = "Help";
 }
 
 /// <summary>A tool panel tab (Navigator, Output...). Its view comes from Views/DockViewCache by id.</summary>

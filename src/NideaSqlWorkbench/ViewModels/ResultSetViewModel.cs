@@ -7,6 +7,13 @@ using NideaSqlWorkbench.Services;
 
 namespace NideaSqlWorkbench.ViewModels;
 
+public enum ResultViewMode { Grid, Form, Text, Vertical, Fields, Stats, Spatial }
+
+public sealed record ResultViewOption(ResultViewMode Mode, string Label)
+{
+    public override string ToString() => Label;
+}
+
 /// <summary>
 /// One result tab under an SQL editor: the rows (sorted/filtered for display), edits when the result is editable,
 /// and the toolbar actions (filter, add/delete row, apply, revert, export).
@@ -58,7 +65,35 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     public QueryResult Result { get; }
     public EditableResult Data { get; }
     public int Number { get; }
-    public string Title => $"Result {Number}";
+    public string Title => Name.Length > 0 ? Name : $"Result {Number}";
+
+    /// <summary>The name the user gave the tab; empty: "Result 3".</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title))]
+    public partial string Name { get; set; } = "";
+
+    /// <summary>Kept when the script is run again.</summary>
+    [ObservableProperty]
+    public partial bool IsPinned { get; set; }
+
+    /// <summary>How the rows are shown.</summary>
+    [ObservableProperty]
+    public partial ResultViewOption View { get; set; } = ViewOptions[0];
+
+    public static IReadOnlyList<ResultViewOption> ViewOptions { get; } =
+    [
+        new(ResultViewMode.Grid, "Result Grid"), new(ResultViewMode.Form, "Form Editor"), new(ResultViewMode.Text, "Text"),
+        new(ResultViewMode.Vertical, "Vertical Text"), new(ResultViewMode.Fields, "Field Types"), new(ResultViewMode.Stats, "Query Stats"),
+        new(ResultViewMode.Spatial, "Spatial View"),
+    ];
+
+    /// <summary>The views this result has: Spatial only with a geometry column.</summary>
+    public IReadOnlyList<ResultViewOption> Views => field ??= [.. ViewOptions.Where(v => v.Mode != ResultViewMode.Spatial || GeometryColumns.Count > 0)];
+
+    public IReadOnlyList<int> GeometryColumns => field ??= [.. Enumerable.Range(0, Data.Columns.Count).Where(c =>
+        Data.Columns[c].TypeName == "GEOMETRY" || (Data.Columns[c].ClrType == typeof(byte[]) && Data.Rows.Select(r => r.Current[c]).FirstOrDefault(v => v is not null) is byte[] b && Geometry.Parse(b) is not null))];
+
+    public void ShowAs(ResultViewMode mode) => View = Views.First(v => v.Mode == mode);
     public string Sql => Result.Sql;
 
     [ObservableProperty]
@@ -159,11 +194,12 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
     /// <summary>Not a blob shown as "BLOB 2 KiB": editing that text would save it in place of the content.</summary>
     public bool CanEditInCell(int row, int column) => GetValue(row, column) is not byte[] b || ValueFormatter.ShowsContent(b);
 
-    public bool TrySetValue(int row, int column, string? text) => TrySetValue(RowAt(row), column, text);
+    public bool TrySetValue(int row, int column, string? text) => TrySetValue(RowAt(row), column, text, typed: true);
 
-    public bool TrySetValue(EditRow row, int column, string? text)
+    /// <param name="typed">Typed in a cell: "\func NOW()" is an SQL expression then.</param>
+    public bool TrySetValue(EditRow row, int column, string? text, bool typed = false)
     {
-        if (!Data.TrySetText(row, column, text, out var error))
+        if (!Data.TrySetText(row, column, text, out var error, typed))
         {
             Status = error ?? "";
             return false;
@@ -187,6 +223,62 @@ public sealed partial class ResultSetViewModel : ObservableObject, IGridSource
         if (!Data.CanEdit) return;
         FilterText = "";
         Data.AddRow();
+    }
+
+    /// <summary>Copies of the given (view) rows as new ones; an AUTO_INCREMENT key is left for the server to fill in.</summary>
+    public void DuplicateRows(IEnumerable<int> viewRows)
+    {
+        if (!Data.CanEdit) return;
+        foreach (var source in viewRows.Select(RowAt).ToList())
+        {
+            var row = Data.AddRow();
+            for (var c = 0; c < Data.Columns.Count; c++)
+                if (!Data.Columns[c].IsAutoIncrement && source.Current[c] is { } v) Data.SetValue(row, c, v);
+        }
+    }
+
+    /// <summary>
+    /// Puts copied cells in the grid, from a cell on (rows past the last are added), or all in new rows. Everything is
+    /// checked first: if one cell doesn't fit, nothing changes and <see cref="Status"/> says why. Returns the rows pasted.
+    /// </summary>
+    public int Paste(string clipboard, int row, int column, bool asNewRows)
+    {
+        if (!Data.CanEdit) return 0;
+        var cells = Core.Text.TabText.Parse(clipboard);
+        if (asNewRows) column = 0;
+        // copied with its column names: that line isn't a row
+        if (cells.Count > 1 && cells[0].Length <= ColumnCount - column && cells[0].Select((h, i) => h == ColumnHeader(column + i)).All(same => same)) cells.RemoveAt(0);
+        if (cells.Count == 0) return 0;
+        if (cells.Max(r => r.Length) is var width && width > ColumnCount - column)
+        {
+            Status = $"The copied rows have {width} columns; there are {ColumnCount - column} here.";
+            return 0;
+        }
+        for (var r = 0; r < cells.Count; r++)
+        {
+            if (!asNewRows && row + r < RowCount && (RowAt(row + r).Deleted || RowAt(row + r).KeyUnknown))
+            {
+                Status = $"Row {row + r + 1} can't be changed (deleted, or saved with a key the server made). Nothing was pasted.";
+                return 0;
+            }
+            for (var c = 0; c < cells[r].Length; c++)
+                if (cells[r][c] is { } text && !EditableResult.TryParse(Data.Columns[column + c], text, out _, out var error))
+                {
+                    Status = $"Copied row {r + 1}: {error} Nothing was pasted.";
+                    return 0;
+                }
+        }
+        // the records first: clearing the filter and adding rows change the list
+        List<EditRow> targets = asNewRows ? [] : [.. Enumerable.Range(row, Math.Min(cells.Count, RowCount - row)).Select(RowAt)];
+        if (targets.Count < cells.Count) FilterText = "";
+        for (var r = 0; r < cells.Count; r++)
+        {
+            var target = r < targets.Count ? targets[r] : Data.AddRow();
+            for (var c = 0; c < cells[r].Length; c++)
+                if (!target.Inserted || cells[r][c] is not null) Data.TrySetText(target, column + c, cells[r][c], out _);
+        }
+        Status = "";
+        return cells.Count;
     }
 
     /// <summary>Deletes the given (view) rows; the view passes the grid's selection.</summary>

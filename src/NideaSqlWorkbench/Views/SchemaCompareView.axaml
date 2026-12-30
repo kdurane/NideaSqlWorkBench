@@ -1,0 +1,60 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.SchemaCompareView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:s="using:NideaSqlWorkbench.Services"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:SchemaCompareViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel Margin="16,12">
+        <StackPanel Margin="0,0,0,10" DockPanel.Dock="Top" Spacing="2">
+            <TextBlock Classes="title" Text="Compare Schemas" />
+            <TextBlock Classes="muted" Text="Finds what differs in structure (tables, views, routines, triggers, events), not in rows, and writes a script that makes the target like the source. The script opens in an SQL tab for you to review and run." TextWrapping="Wrap" />
+        </StackPanel>
+        <Grid Classes="form" ColumnDefinitions="Auto,240,260,Auto,*" DockPanel.Dock="Top" RowDefinitions="Auto,Auto">
+            <TextBlock Text="Source" />
+            <ComboBox Grid.Column="1" Margin="0,3,8,3" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=s:ServerConnection}" ItemsSource="{Binding Source.Connections}" SelectedItem="{Binding Source.Connection}" />
+            <ComboBox Grid.Column="2" HorizontalAlignment="Stretch" ItemsSource="{Binding Source.Schemas}" PlaceholderText="(schema)" SelectedItem="{Binding Source.Schema}" />
+            <Button Grid.RowSpan="2" Grid.Column="3" Margin="8,3" Command="{Binding SwapCommand}" Content="⇅ Swap" />
+            <TextBlock Grid.Row="1" Text="Target (to change)" />
+            <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,3,8,3" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=s:ServerConnection}" ItemsSource="{Binding Target.Connections}" SelectedItem="{Binding Target.Connection}" />
+            <ComboBox Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" ItemsSource="{Binding Target.Schemas}" PlaceholderText="(schema)" SelectedItem="{Binding Target.Schema}" />
+        </Grid>
+        <DockPanel Margin="0,10,0,0" DockPanel.Dock="Bottom">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Classes="dialog" Command="{Binding StopCommand}" Content="Stop" IsVisible="{Binding IsRunning}" />
+                <Button Classes="dialog" Command="{Binding CompareCommand}" Content="Compare" IsEnabled="{Binding !IsRunning}" />
+                <Button Classes="dialog accent" Command="{Binding OpenScriptCommand}" Content="Open Script for the Ticked" IsEnabled="{Binding Differences.Count}" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Classes="muted" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding Error}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DockPanel>
+        <Grid Margin="0,10,0,0" RowDefinitions="*,4,*">
+            <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding Differences}" SelectedItem="{Binding Selected}">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Width="40" Header="">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate x:DataType="vm:DifferenceRow">
+                                <CheckBox IsChecked="{Binding Picked}" IsEnabled="{Binding CanScript}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Width="90" x:DataType="vm:DifferenceRow" Binding="{Binding Type}" Header="Type" IsReadOnly="True" />
+                    <DataGridTextColumn Width="220" x:DataType="vm:DifferenceRow" Binding="{Binding Name}" Header="Name" IsReadOnly="True" />
+                    <DataGridTextColumn Width="210" x:DataType="vm:DifferenceRow" Binding="{Binding What}" Header="Difference" IsReadOnly="True" />
+                    <DataGridTextColumn Width="*" x:DataType="vm:DifferenceRow" Binding="{Binding Note}" Header="Note" IsReadOnly="True" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <GridSplitter Grid.Row="1" ResizeDirection="Rows" />
+            <Grid Grid.Row="2" ColumnDefinitions="*,4,*" RowDefinitions="Auto,*">
+                <TextBlock Margin="0,6,0,2" Classes="header" Text="SOURCE" />
+                <TextBlock Grid.Column="2" Margin="0,6,0,2" Classes="header" Text="TARGET" />
+                <TextBox Grid.Row="1" AcceptsReturn="True" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True" Text="{Binding Selected.Difference.Source, FallbackValue='', Mode=OneWay}" VerticalContentAlignment="Top" />
+                <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns" />
+                <TextBox Grid.Row="1" Grid.Column="2" AcceptsReturn="True" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True" Text="{Binding Selected.Difference.Target, FallbackValue='', Mode=OneWay}" VerticalContentAlignment="Top" />
+            </Grid>
+        </Grid>
+    </DockPanel>
+</UserControl>

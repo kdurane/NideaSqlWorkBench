@@ -45,7 +45,7 @@
                 </StackPanel>
             </Grid>
 
-            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto">
                 <TextBlock
                     VerticalAlignment="Center"
                     Classes="title"
@@ -68,8 +68,23 @@
                         <TextBlock Text="Import from Workbench" />
                     </StackPanel>
                 </Button>
+                <Button
+                    Grid.Column="3"
+                    Classes="tool"
+                    ToolTip.Tip="Save the connection list to a file, or add the connections from one (passwords aren't included)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{StaticResource Icon.Save}" />
+                        <TextBlock Text="Backup" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuItem Command="{Binding BackupConnectionsCommand}" Header="Back Up Connections…" />
+                            <MenuItem Command="{Binding RestoreConnectionsCommand}" Header="Restore Connections…" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                 <TextBox
-                    Grid.Column="4"
+                    Grid.Column="5"
                     Width="220"
                     Classes="compact"
                     PlaceholderText="Filter connections"
@@ -142,6 +157,16 @@
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                             <Grid RowDefinitions="Auto,*,Auto,Auto">
+                                                <Border
+                                                    Grid.Row="1"
+                                                    Padding="5,1"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    Background="{DynamicResource AppProductionBrush}"
+                                                    CornerRadius="3"
+                                                    IsVisible="{Binding IsProduction}">
+                                                    <TextBlock FontSize="10" FontWeight="Bold" Foreground="White" Text="PRODUCTION" />
+                                                </Border>
                                                 <Grid ColumnDefinitions="*,Auto">
                                                     <TextBlock
                                                         FontSize="15"

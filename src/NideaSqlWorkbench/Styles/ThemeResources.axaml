@@ -33,6 +33,7 @@
             <SolidColorBrush x:Key="AppSelectionHoverBrush" Color="#0B5A8E" />
             <SolidColorBrush x:Key="AppSelectionForegroundBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="AppErrorBrush" Color="#F14C4C" />
+            <SolidColorBrush x:Key="AppProductionBrush" Color="#B3261E" />
             <SolidColorBrush x:Key="AppWarningBrush" Color="#CCA700" />
             <SolidColorBrush x:Key="AppSuccessBrush" Color="#73C991" />
             <SolidColorBrush x:Key="AppStatusBarBackgroundBrush" Color="#181818" />
@@ -159,6 +160,7 @@
             <SolidColorBrush x:Key="AppSelectionHoverBrush" Color="#BBDAF3" />
             <SolidColorBrush x:Key="AppSelectionForegroundBrush" Color="#000000" />
             <SolidColorBrush x:Key="AppErrorBrush" Color="#C42B1C" />
+            <SolidColorBrush x:Key="AppProductionBrush" Color="#B3261E" />
             <SolidColorBrush x:Key="AppWarningBrush" Color="#9D6B00" />
             <SolidColorBrush x:Key="AppSuccessBrush" Color="#2E7D32" />
             <SolidColorBrush x:Key="AppStatusBarBackgroundBrush" Color="#DADADA" />

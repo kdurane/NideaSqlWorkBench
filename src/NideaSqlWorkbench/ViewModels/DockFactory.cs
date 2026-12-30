@@ -10,7 +10,7 @@ namespace NideaSqlWorkbench.ViewModels;
 /// The dock layout:
 ///
 ///   [Navigator  ] | [ Documents: Home, SQL editors, table editors, admin pages ]
-///   [Information] | [ Output, History                                         ]
+///   [Information] | [ Output, History, Snippets, SQL Help                     ]
 ///
 /// Every tab can be dragged anywhere, including out into its own window.
 /// </summary>
@@ -34,6 +34,8 @@ public sealed class DockFactory : Factory
         var info = Tool(ToolIds.Information, "Information");
         var output = Tool(ToolIds.Output, "Output");
         var history = Tool(ToolIds.History, "History");
+        var snippets = Tool(ToolIds.Snippets, "Snippets");
+        var help = Tool(ToolIds.Help, "SQL Help");
 
         Documents = new DocumentDock
         {
@@ -52,7 +54,7 @@ public sealed class DockFactory : Factory
             Id = "Left", Orientation = Orientation.Vertical, Proportion = 0.2, IsCollapsable = false,
             VisibleDockables = CreateList<IDockable>(navDock, new ProportionalDockSplitter(), infoDock),
         };
-        var bottom = new ToolDock { Id = "BottomDock", Alignment = Alignment.Bottom, Proportion = 0.22, ActiveDockable = output, VisibleDockables = CreateList<IDockable>(output, history) };
+        var bottom = new ToolDock { Id = "BottomDock", Alignment = Alignment.Bottom, Proportion = 0.22, ActiveDockable = output, VisibleDockables = CreateList<IDockable>(output, history, snippets, help) };
         var centre = new ProportionalDock
         {
             Id = "Centre", Orientation = Orientation.Vertical, IsCollapsable = false,

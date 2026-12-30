@@ -19,11 +19,31 @@
                 <Separator />
                 <Button Command="{Binding KillQueryCommand}" Content="Kill Query" />
                 <Button Command="{Binding KillConnectionCommand}" Content="Kill Connection" />
+                <Separator />
+                <ToggleButton Classes="tool" IsChecked="{Binding ShowLocks}" ToolTip.Tip="Show who's waiting for whom, and what the selected connection has locked">
+                    <TextBlock Text="Locks" />
+                </ToggleButton>
                 <TextBlock VerticalAlignment="Center" Classes="error" Text="{Binding Error}" />
             </StackPanel>
         </Border>
         <Border Padding="8,3" Background="{DynamicResource AppToolbarBackgroundBrush}" DockPanel.Dock="Bottom">
             <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" />
+        </Border>
+        <Border Height="230" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" DockPanel.Dock="Bottom" IsVisible="{Binding ShowLocks}">
+            <DockPanel>
+                <Border Classes="toolbar" DockPanel.Dock="Top">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TabStrip SelectedIndex="{Binding LockTab}">
+                            <TabStripItem MinHeight="26" Padding="10,2" Content="Lock Waits" FontSize="12.5" />
+                            <TabStripItem MinHeight="26" Padding="10,2" Content="Transaction" FontSize="12.5" />
+                            <TabStripItem MinHeight="26" Padding="10,2" Content="Metadata Locks" FontSize="12.5" />
+                        </TabStrip>
+                        <Button Command="{Binding InstallLockInfoCommand}" Content="Load the Plugin…" IsVisible="{Binding CanInstallLockInfo}" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Margin="10,6" Classes="muted" DockPanel.Dock="Top" IsVisible="{Binding LockNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding LockNote}" TextWrapping="Wrap" />
+                <v:ResultSetView DataContext="{Binding Locks}" ShowToolbar="False" />
+            </DockPanel>
         </Border>
         <v:ResultSetView Name="Grid" DataContext="{Binding Grid}" ShowToolbar="False" />
     </DockPanel>

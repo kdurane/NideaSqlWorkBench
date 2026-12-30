@@ -17,6 +17,11 @@ public static class WorkbenchImporter
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "MySQL", "Workbench", "connections.xml")
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mysql", "workbench", "connections.xml");
 
+    /// <summary>Where a server on this computer listens when the connection doesn't say.</summary>
+    public static string DefaultSocket =>
+        OperatingSystem.IsWindows() ? "MySQL"
+        : new[] { "/run/mysqld/mysqld.sock", "/var/run/mysqld/mysqld.sock", "/var/lib/mysql/mysql.sock", "/tmp/mysql.sock" }.FirstOrDefault(File.Exists) ?? "/run/mysqld/mysqld.sock";
+
     public static List<Imported> Read(string path)
     {
         var doc = XDocument.Load(path);
@@ -27,8 +32,7 @@ public static class WorkbenchImporter
             if (p is null) continue;
             string Param(string key) => p.Elements("value").FirstOrDefault(v => (string?)v.Attribute("key") == key)?.Value ?? "";
             var driver = conn.Elements("link").FirstOrDefault(v => (string?)v.Attribute("key") == "driver")?.Value ?? "";
-            if (driver.Contains("socket", StringComparison.OrdinalIgnoreCase))
-                continue; // local socket/pipe connections: not supported
+            var socket = driver.Contains("socket", StringComparison.OrdinalIgnoreCase);
             var ssh = driver.Contains("ssh", StringComparison.OrdinalIgnoreCase);
 
             var fullName = conn.Elements("value").FirstOrDefault(v => (string?)v.Attribute("key") == "name")?.Value ?? "Imported";
@@ -40,6 +44,7 @@ public static class WorkbenchImporter
                 Group = slash > 0 ? fullName[..slash] : "",
                 Host = Param("hostName") is { Length: > 0 } h ? h : "127.0.0.1",
                 Port = int.TryParse(Param("port"), out var port) ? port : 3306,
+                Socket = !socket ? "" : Param("socket") is { Length: > 0 } sock ? sock : DefaultSocket,
                 User = Param("userName"),
                 DefaultSchema = Param("schema"),
                 LastSchema = Param("DbSqlEditor:LastDefaultSchema"),
@@ -64,7 +69,7 @@ public static class WorkbenchImporter
             };
             if (long.TryParse(Param("lastConnected"), out var unix) && unix > 0)
                 profile.LastConnected = DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime;
-            result.Add(new Imported(profile, $"Mysql@{profile.Host}:{profile.Port}"));
+            result.Add(new Imported(profile, socket ? $"Mysql@local:{Param("socket")}" : $"Mysql@{profile.Host}:{profile.Port}"));
         }
         return result;
     }

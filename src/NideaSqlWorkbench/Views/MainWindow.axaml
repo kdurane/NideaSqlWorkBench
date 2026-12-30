@@ -41,6 +41,8 @@
             <MenuItem Header="_Query">
                 <MenuItem Command="{Binding ActiveEditor.ExecuteAllCommand, FallbackValue={x:Null}}" Header="Execute (All or Selection)" InputGesture="Ctrl+Shift+Enter" />
                 <MenuItem Command="{Binding ActiveEditor.ExecuteCurrentCommand, FallbackValue={x:Null}}" Header="Execute Current Statement" InputGesture="Ctrl+Enter" />
+                <MenuItem Command="{Binding ActiveEditor.ExecuteAllToTextCommand, FallbackValue={x:Null}}" Header="Execute (All or Selection) to Text" />
+                <MenuItem Command="{Binding ActiveEditor.ExecuteCurrentVerticalCommand, FallbackValue={x:Null}}" Header="Execute Current Statement (Vertical Text)" />
                 <MenuItem Command="{Binding ActiveEditor.ExplainCommand, FallbackValue={x:Null}}" Header="Explain Current Statement" InputGesture="Ctrl+Alt+X" />
                 <MenuItem Command="{Binding ActiveEditor.StopCommand, FallbackValue={x:Null}}" Header="Stop" />
                 <Separator />
@@ -48,6 +50,9 @@
                 <MenuItem Command="{Binding ActiveEditor.RollbackCommand, FallbackValue={x:Null}}" Header="Rollback Transaction" />
                 <Separator />
                 <MenuItem Command="{Binding ActiveEditor.BeautifyCommand, FallbackValue={x:Null}}" Header="Beautify / Reformat" InputGesture="Ctrl+B" />
+                <MenuItem Command="{Binding ActiveEditor.SaveSnippetCommand, FallbackValue={x:Null}}" Header="Save as Snippet…" />
+                <Separator />
+                <MenuItem Header="Collect Query Stats" IsChecked="{Binding ActiveEditor.CollectStats, FallbackValue=False}" IsEnabled="{Binding ActiveEditor, Converter={x:Static ObjectConverters.IsNotNull}}" ToggleType="CheckBox" />
             </MenuItem>
             <MenuItem Header="_Server" IsEnabled="{Binding HasConnection}">
                 <MenuItem Command="{Binding AdminCommand}" CommandParameter="status" Header="Server _Status" />
@@ -58,6 +63,19 @@
                 <MenuItem Command="{Binding AdminCommand}" CommandParameter="export" Header="Data _Export" />
                 <MenuItem Command="{Binding AdminCommand}" CommandParameter="import" Header="Data _Import/Restore" />
                 <MenuItem Command="{Binding AdminCommand}" CommandParameter="tableimport" Header="_Table Data Import (CSV, JSON, Excel)" />
+                <Separator />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="service" Header="Startup / Shut_down" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="logs" Header="Server _Logs" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="options" Header="_Options File" />
+                <Separator />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="performance" Header="_Dashboard" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="reports" Header="_Performance Reports" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="perfsetup" Header="Performance Schema Setup" />
+            </MenuItem>
+            <MenuItem Header="_Database" IsEnabled="{Binding HasConnection}">
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="search" Header="_Search Table Data" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="compare" Header="_Compare Schemas" />
+                <MenuItem Command="{Binding AdminCommand}" CommandParameter="copy" Header="Copy S_chema" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Command="{Binding ToggleThemeCommand}" Header="Switch Dark / Light Theme" />
@@ -66,6 +84,7 @@
                 <MenuItem Command="{Binding OpenSettingsCommand}" Header="_Settings…" />
             </MenuItem>
             <MenuItem Header="_Help">
+                <MenuItem Command="{Binding ActiveEditor.HelpCommand, FallbackValue={x:Null}}" Header="_SQL Help on the Word at the Cursor" InputGesture="F1" />
                 <MenuItem Command="{Binding AboutCommand}" Header="_About" />
             </MenuItem>
         </Menu>
@@ -149,6 +168,14 @@
                 <TextBlock FontSize="11.5" Text="{Binding StatusConnection}" />
                 <TextBlock Grid.Column="1" FontSize="11.5" Text="{Binding ActiveEditor.Status, FallbackValue=''}" />
             </Grid>
+        </Border>
+
+        <Border
+            Padding="8,2"
+            Background="{DynamicResource AppProductionBrush}"
+            DockPanel.Dock="Top"
+            IsVisible="{Binding IsProduction}">
+            <TextBlock HorizontalAlignment="Center" FontSize="11.5" FontWeight="Bold" Foreground="White" Text="{Binding ProductionText}" />
         </Border>
 
         <DockControl Name="DockArea" Layout="{Binding Layout}" />

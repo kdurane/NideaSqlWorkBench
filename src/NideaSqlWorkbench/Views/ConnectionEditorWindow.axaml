@@ -6,7 +6,7 @@
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     Title="{Binding WindowTitle}"
     Width="640"
-    Height="560"
+    Height="610"
     x:DataType="vm:ConnectionEditorViewModel"
     Classes="customChrome"
     ShowInTaskbar="False"
@@ -32,11 +32,16 @@
         </StackPanel>
         <TabControl Classes="results">
             <TabItem Header="Parameters">
-                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
-                    <TextBlock Text="Hostname" />
-                    <TextBox Grid.Column="1" Classes="compact" Text="{Binding Host}" />
-                    <TextBlock Grid.Column="2" Margin="12,0,8,0" Text="Port" />
-                    <NumericUpDown Grid.Column="3" FormatString="0" Maximum="65535" Minimum="1" Value="{Binding Port}" />
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
+                    <TextBlock Grid.Row="6" Text="Connect by" />
+                    <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{x:Static vm:ConnectionEditorViewModel.Methods}" SelectedIndex="{Binding MethodIndex}" />
+                    <CheckBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="3" Content="Production server: mark it in red, and ask before statements that can't be undone" IsChecked="{Binding IsProduction}" />
+                    <TextBlock Text="Hostname" IsVisible="{Binding UsesTcp}" />
+                    <TextBox Grid.Column="1" Classes="compact" Text="{Binding Host}" IsVisible="{Binding UsesTcp}" />
+                    <TextBlock Grid.Column="2" Margin="12,0,8,0" Text="Port" IsVisible="{Binding UsesTcp}" />
+                    <NumericUpDown Grid.Column="3" FormatString="0" Maximum="65535" Minimum="1" Value="{Binding Port}" IsVisible="{Binding UsesTcp}" />
+                    <TextBlock Text="Socket" IsVisible="{Binding UsesSocket}" />
+                    <TextBox Grid.Column="1" Grid.ColumnSpan="3" Classes="compact" Text="{Binding Socket}" IsVisible="{Binding UsesSocket}" />
                     <TextBlock Grid.Row="1" Text="Username" />
                     <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding User}" />
                     <TextBlock Grid.Row="2" Text="Password" />
@@ -72,22 +77,30 @@
                 </Grid>
             </TabItem>
             <TabItem Header="SSH">
-                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
+                <Grid Margin="4,12" ColumnDefinitions="Auto,*,Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
                     <CheckBox Grid.ColumnSpan="4" Content="Connect through an SSH tunnel" IsChecked="{Binding UseSsh}" />
                     <TextBlock Grid.Row="1" Text="SSH Hostname" />
-                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SshHost}" IsEnabled="{Binding UseSsh}" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding SshHost}" IsEnabled="{Binding HasSshLogin}" />
                     <TextBlock Grid.Row="1" Grid.Column="2" Margin="12,0,8,0" Text="Port" />
-                    <NumericUpDown Grid.Row="1" Grid.Column="3" FormatString="0" Minimum="1" Maximum="65535" Value="{Binding SshPort}" IsEnabled="{Binding UseSsh}" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="3" FormatString="0" Minimum="1" Maximum="65535" Value="{Binding SshPort}" IsEnabled="{Binding HasSshLogin}" />
                     <TextBlock Grid.Row="2" Text="SSH Username" />
-                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding SshUser}" IsEnabled="{Binding UseSsh}" PlaceholderText="(your login name)" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" Text="{Binding SshUser}" IsEnabled="{Binding HasSshLogin}" PlaceholderText="(your login name)" />
                     <TextBlock Grid.Row="3" Text="SSH Key File" />
-                    <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Text="{Binding SshKeyFile}" IsEnabled="{Binding UseSsh}" PlaceholderText="(~/.ssh/id_ed25519, id_ecdsa or id_rsa if there)" />
-                    <Button Grid.Row="3" Grid.Column="2" Margin="6,3,0,3" Command="{Binding BrowseKeyFileCommand}" Content="…" IsEnabled="{Binding UseSsh}" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" Text="{Binding SshKeyFile}" IsEnabled="{Binding HasSshLogin}" PlaceholderText="(~/.ssh/id_ed25519, id_ecdsa or id_rsa if there)" />
+                    <Button Grid.Row="3" Grid.Column="2" Margin="6,3,0,3" Command="{Binding BrowseKeyFileCommand}" Content="…" IsEnabled="{Binding HasSshLogin}" />
                     <TextBlock Grid.Row="4" Text="SSH Password" />
-                    <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding SshPassword}" IsEnabled="{Binding UseSsh}"
+                    <TextBox Grid.Row="4" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding SshPassword}" IsEnabled="{Binding HasSshLogin}"
                              PlaceholderText="(asked when needed)" ToolTip.Tip="The SSH password, or the key file's passphrase; kept in the system keyring" />
                     <TextBlock Grid.Row="5" Grid.ColumnSpan="4" Classes="muted" TextWrapping="Wrap"
                                Text="With a tunnel, the Hostname and Port on the Parameters tab are as the SSH server sees them: usually 127.0.0.1 and 3306. A new server's host key is shown for you to trust once." />
+                    <CheckBox Grid.Row="6" Grid.ColumnSpan="4" Content="Use this login for the server's logs, options file and starting / stopping it" IsChecked="{Binding SshForServer}"
+                              ToolTip.Tip="Also without a tunnel. With one it's used for these anyway." />
+                    <TextBlock Grid.Row="7" Text="Start Command" />
+                    <TextBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding StartCommand}" PlaceholderText="(systemctl start mariadb)" ToolTip.Tip="For a server that isn't a systemd service, like: podman start mydb" />
+                    <TextBlock Grid.Row="8" Text="Stop Command" />
+                    <TextBox Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding StopCommand}" PlaceholderText="(systemctl stop mariadb)" />
+                    <TextBlock Grid.Row="9" Text="Status Command" />
+                    <TextBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding StatusCommand}" PlaceholderText="(systemctl status mariadb)" />
                 </Grid>
             </TabItem>
         </TabControl>

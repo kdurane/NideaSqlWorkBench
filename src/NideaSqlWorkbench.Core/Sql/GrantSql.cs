@@ -45,28 +45,32 @@ public static partial class GrantSql
     }
 
     /// <summary>
-    /// The statements that turn the current schema grants into the wanted ones, per schema pattern.
-    /// "GRANT OPTION" in a set means WITH GRANT OPTION. REVOKE ALL PRIVILEGES leaves the grant option behind, so it's
-    /// revoked on its own.
+    /// The statements that turn the current schema grants into the wanted ones, per schema pattern: only the difference,
+    /// and grants before revokes. An account in use never loses, even for a moment, a privilege it is meant to keep (and
+    /// if a statement fails part way, it has too much rather than nothing).
+    /// "GRANT OPTION" in a set means WITH GRANT OPTION.
     /// </summary>
     public static List<string> SchemaChanges(string account, IReadOnlyDictionary<string, HashSet<string>> current,
         IReadOnlyDictionary<string, HashSet<string>> wanted)
     {
-        var sql = new List<string>();
-        foreach (var (pattern, have) in current)
-        {
-            var want = wanted.GetValueOrDefault(pattern) ?? [];
-            if (want.SetEquals(have)) continue;
-            var on = $"{SqlQuote.Identifier(pattern)}.*";
-            if (have.Any(p => p != "GRANT OPTION")) sql.Add($"REVOKE ALL PRIVILEGES ON {on} FROM {account}");
-            if (have.Contains("GRANT OPTION")) sql.Add($"REVOKE GRANT OPTION ON {on} FROM {account}");
-        }
-        foreach (var (pattern, want) in wanted)
-        {
-            if (want.Count == 0 || (current.TryGetValue(pattern, out var have) && want.SetEquals(have))) continue;
-            sql.Add(Grant(pattern, want, account));
-        }
-        return sql;
+        var grants = new List<string>();
+        var revokes = new List<string>();
+        foreach (var pattern in current.Keys.Union(wanted.Keys))
+            Changes($"{SqlQuote.Identifier(pattern)}.*", account, current.GetValueOrDefault(pattern) ?? [], wanted.GetValueOrDefault(pattern) ?? [], grants, revokes);
+        return [.. grants, .. revokes];
+    }
+
+    /// <summary>The GRANT and REVOKE that take one object's privileges (<paramref name="on"/>: `db`.*, `db`.`table`...) from have to want.</summary>
+    public static void Changes(string on, string account, IReadOnlySet<string> have, IReadOnlySet<string> want, List<string> grants, List<string> revokes)
+    {
+        const string option = "GRANT OPTION";
+        var add = want.Where(p => !have.Contains(p) && p != option).ToList();
+        var addOption = want.Contains(option) && !have.Contains(option);
+        if (add.Count > 0 || addOption)
+            grants.Add($"GRANT {(add.Count == 0 ? "USAGE" : string.Join(", ", add))} ON {on} TO {account}" + (addOption ? " WITH GRANT OPTION" : ""));
+        var remove = have.Where(p => !want.Contains(p) && p != option).ToList();
+        if (remove.Count > 0) revokes.Add($"REVOKE {string.Join(", ", remove)} ON {on} FROM {account}");
+        if (have.Contains(option) && !want.Contains(option)) revokes.Add($"REVOKE GRANT OPTION ON {on} FROM {account}");
     }
 
     /// <summary>

@@ -380,10 +380,10 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
             return;
         }
         if (CreateNew && DropExisting && Tables.Contains(table, StringComparer.OrdinalIgnoreCase) &&
-            !await Shell.Dialogs.ConfirmAsync("Table Data Import", $"Drop {Schema}.{table} and create it again from the file?", "Drop and Import"))
+            !await Shell.Dialogs.ConfirmAsync("Table Data Import", $"Drop {Schema}.{table} on {Conn.Where} and create it again from the file?", "Drop and Import"))
             return;
         if (!CreateNew && DeleteExistingRows &&
-            !await Shell.Dialogs.ConfirmAsync("Table Data Import", $"Delete every row of {Schema}.{table} before importing? (If the import fails, they stay.)", "Delete and Import"))
+            !await Shell.Dialogs.ConfirmAsync("Table Data Import", $"Delete every row of {Schema}.{table} on {Conn.Where} before importing? (If the import fails, they stay.)", "Delete and Import"))
             return;
 
         var options = new TableImportOptions
@@ -450,6 +450,9 @@ public sealed partial class TableDataImportViewModel : AdminPageViewModel
 
     [RelayCommand]
     private void Cancel() => _cts?.Cancel();
+
+    protected override string? RunningWork => IsRunning ? "The import (stopping it imports nothing)" : null;
+    protected override void StopWork() => _cts?.Cancel();
 
     public override void Closed()
     {

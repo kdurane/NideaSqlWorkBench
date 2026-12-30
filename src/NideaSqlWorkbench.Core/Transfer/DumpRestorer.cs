@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using NideaSqlWorkbench.Core.Connections;
 using NideaSqlWorkbench.Core.Db;
 using NideaSqlWorkbench.Core.Sql;
+using NideaSqlWorkbench.Core.Text;
 using MySqlConnector;
 
 namespace NideaSqlWorkbench.Core.Transfer;
@@ -16,6 +17,8 @@ public sealed class RestoreOptions
     public string? TargetSchema { get; init; }
     public bool ForceTargetSchema { get; init; }
     public bool ContinueOnError { get; init; }
+    /// <summary>The server's name for the files' charset when they don't say (no SET NAMES in them); null: utf8mb4.</summary>
+    public string? FileCharset { get; init; }
 }
 
 public sealed record RestoreProgress(string File, long BytesRead, long TotalBytes, long Statements, int Errors, string? LastError);
@@ -50,16 +53,23 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
         var errors = 0;
         string? lastError = null;
 
+        // what the dump's bytes are in: follows its SET NAMES / character_set_client (a dump switches it per routine)
+        var charset = "utf8mb4";
+        async Task ReadCharset() => charset = await Scalar(conn, "SELECT @@SESSION.character_set_client", ct) ?? charset;
+
         foreach (var file in options.Files)
         {
             await using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
             var counter = new CountingStream(fs);
             Stream s = IsGzip(file) ? new GZipStream(counter, CompressionMode.Decompress) : counter;
-            using var reader = new StreamReader(s, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1 << 16);
+            using var reader = OpenReader(s);
+            await Exec(conn, "SET NAMES " + (options.FileCharset is { Length: > 0 } fc ? fc : "utf8mb4"), ct);
+            await ReadCharset();
 
             var batch = new StringBuilder();
             var batchCount = 0;
             var batchLine = 0;
+            var batchAsUtf8 = false;   // decoded text in it, while the dump has set another client charset
             var lastReport = 0L;
 
             async Task Flush()
@@ -67,6 +77,7 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
                 if (batch.Length == 0) return;
                 try
                 {
+                    if (batchAsUtf8) await Exec(conn, "SET character_set_client = utf8mb4", ct);
                     await Exec(conn, batch.ToString(), ct);
                 }
                 catch (MySqlException e)
@@ -78,6 +89,11 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
                     log?.Invoke(lastError);
                     if (!options.ContinueOnError) throw new RestoreException(lastError, e);
                 }
+                finally
+                {
+                    if (batchAsUtf8) await Exec(conn, "SET character_set_client = " + charset, CancellationToken.None);
+                    batchAsUtf8 = false;
+                }
                 statements += batchCount;
                 batch.Clear();
                 batchCount = 0;
@@ -86,19 +102,33 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
             foreach (var st in SqlScript.ReadStatements(reader))
             {
                 ct.ThrowIfCancellationRequested();
-                var text = st.Text;
-                if (options.ForceTargetSchema && IsSchemaStatement(st.Text)) continue;
+                string text;
+                try { text = DumpText.Decode(st.Text, charset); }
+                catch (InvalidDataException e)
+                {
+                    await Flush();
+                    errors++;
+                    lastError = $"{Path.GetFileName(file)} line {st.Line}: {e.Message}";
+                    log?.Invoke(lastError);
+                    if (!options.ContinueOnError) throw new RestoreException(lastError, e);
+                    continue;
+                }
+                if (options.ForceTargetSchema && IsSchemaStatement(text)) continue;
                 // a schema-qualified trigger would go back into the dump's schema, not the one being loaded into
                 if (options.ForceTargetSchema && options.TargetSchema is { Length: > 0 } loadInto && text.Contains("TRIGGER", StringComparison.OrdinalIgnoreCase))
                     text = SqlNames.RetargetTrigger(text, loadInto);
 
                 // a statement with a ';' inside (routine bodies) can't share a batch: the server would split it
-                var alone = options.ContinueOnError || text.Length >= SmallStatement || text.Contains(';');
+                var setsCharset = SetsCharset(text);
+                var asUtf8 = !DumpText.IsUtf8(charset) && !System.Text.Ascii.IsValid(text);
+                var alone = options.ContinueOnError || text.Length >= SmallStatement || text.Contains(';') || setsCharset || asUtf8;
                 if (alone || batch.Length + text.Length > BatchBytes) await Flush();
                 if (batch.Length == 0) batchLine = st.Line;
                 batch.Append(text).Append("\n;\n");   // on its own line: a routine may end in a "-- comment"
                 batchCount++;
+                batchAsUtf8 = asUtf8;
                 if (alone) await Flush();
+                if (setsCharset) await ReadCharset();
 
                 if (Environment.TickCount64 - lastReport > 200)
                 {
@@ -111,6 +141,39 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
             progress?.Report(new RestoreProgress(file, done, total, statements, errors, lastError));
         }
         return new RestoreProgress("", done, total, statements, errors, lastError);
+    }
+
+    /// <summary>The file's bytes undecoded; UTF-16 (a dump redirected by PowerShell) is turned into UTF-8 first.</summary>
+    private static TextReader OpenReader(Stream s)
+    {
+        var start = new byte[3];
+        var n = s.ReadAtLeast(start, 3, throwOnEndOfStream: false);
+        var encoding = TextFile.Detect(start.AsSpan(0, n));
+        Stream whole = new PrefixedStream(encoding is { Bom: true, Name: "utf-8" } ? [] : start[..n], s);
+        if (encoding is { Bom: true } e && e.Name != "utf-8")
+        {
+            var from = Encoding.GetEncoding(e.Name);
+            whole.ReadExactly(new byte[from.GetPreamble().Length]);
+            whole = Encoding.CreateTranscodingStream(whole, from, new UTF8Encoding(false));
+        }
+        return new RawByteReader(whole);
+    }
+
+    /// <summary>A SET that changes the charset the server reads statements in.</summary>
+    internal static bool SetsCharset(string sql)
+    {
+        if (sql.Length > 2000 || !sql.Contains("SET", StringComparison.OrdinalIgnoreCase)) return false;
+        return CharsetSet().IsMatch(sql);
+    }
+
+    [GeneratedRegex(@"^\s*(?:/\*M?!\d*\s*)?SET\b.*?(?:\bNAMES\b|\bCHARACTER\s+SET\b|\bCHARSET\b|(?<!@)(?:@@(?:SESSION\.)?)?\bcharacter_set_client\s*:?=)", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex CharsetSet();
+
+    private static async Task<string?> Scalar(MySqlConnection conn, string sql, CancellationToken ct)
+    {
+        await using var cmd = new MySqlCommand(sql, conn);
+        // after SET NAMES binary the server labels everything it sends as bytes
+        return await cmd.ExecuteScalarAsync(ct) is var v && v is byte[] bytes ? Encoding.ASCII.GetString(bytes) : v?.ToString();
     }
 
     /// <summary>Gzip by its magic bytes, not the name (a compressed dump may have been saved as .sql).</summary>
@@ -148,3 +211,36 @@ public sealed partial class DumpRestorer(DbEndpoint endpoint)
 }
 
 public sealed class RestoreException(string message, Exception inner) : Exception(message, inner);
+
+
+/// <summary>A few bytes already read, then the rest of the stream.</summary>
+internal sealed class PrefixedStream(byte[] prefix, Stream rest) : Stream
+{
+    private int _pos;
+
+    public override int Read(Span<byte> buffer)
+    {
+        if (_pos == prefix.Length) return rest.Read(buffer);
+        var n = Math.Min(buffer.Length, prefix.Length - _pos);
+        prefix.AsSpan(_pos, n).CopyTo(buffer);
+        _pos += n;
+        return n;
+    }
+
+    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) rest.Dispose();
+        base.Dispose(disposing);
+    }
+}

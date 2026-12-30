@@ -37,16 +37,25 @@ public class GrantSqlTests
     public void RemovingAGrantAlsoRevokesTheGrantOption()
     {
         var cur = new Dictionary<string, HashSet<string>> { [@"my\_db"] = ["SELECT", "GRANT OPTION"] };
-        Assert.Equal(["REVOKE ALL PRIVILEGES ON `my\\_db`.* FROM 'u'@'%'", "REVOKE GRANT OPTION ON `my\\_db`.* FROM 'u'@'%'"],
+        Assert.Equal(["REVOKE SELECT ON `my\\_db`.* FROM 'u'@'%'", "REVOKE GRANT OPTION ON `my\\_db`.* FROM 'u'@'%'"],
             GrantSql.SchemaChanges(Acc, cur, new Dictionary<string, HashSet<string>>()));
     }
 
     [Fact]
-    public void ChangedGrantIsRevokedAndGrantedAgain()
+    public void OnlyTheDifferenceIsGranted()
     {
         var cur = new Dictionary<string, HashSet<string>> { ["s"] = ["SELECT"] };
         var want = new Dictionary<string, HashSet<string>> { ["s"] = ["SELECT", "INSERT", "GRANT OPTION"], ["t"] = ["SELECT"] };
-        Assert.Equal(["REVOKE ALL PRIVILEGES ON `s`.* FROM 'u'@'%'", "GRANT SELECT, INSERT ON `s`.* TO 'u'@'%' WITH GRANT OPTION", "GRANT SELECT ON `t`.* TO 'u'@'%'"],
+        Assert.Equal(["GRANT INSERT ON `s`.* TO 'u'@'%' WITH GRANT OPTION", "GRANT SELECT ON `t`.* TO 'u'@'%'"],
+            GrantSql.SchemaChanges(Acc, cur, want));
+    }
+
+    [Fact]
+    public void GrantsComeBeforeRevokes()
+    {
+        var cur = new Dictionary<string, HashSet<string>> { ["old"] = ["SELECT"], ["s"] = ["SELECT", "UPDATE", "GRANT OPTION"] };
+        var want = new Dictionary<string, HashSet<string>> { ["s"] = ["SELECT", "DELETE"] };
+        Assert.Equal(["GRANT DELETE ON `s`.* TO 'u'@'%'", "REVOKE SELECT ON `old`.* FROM 'u'@'%'", "REVOKE UPDATE ON `s`.* FROM 'u'@'%'", "REVOKE GRANT OPTION ON `s`.* FROM 'u'@'%'"],
             GrantSql.SchemaChanges(Acc, cur, want));
     }
 

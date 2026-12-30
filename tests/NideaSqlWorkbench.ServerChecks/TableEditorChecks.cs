@@ -92,7 +92,7 @@ internal static class TableEditorChecks
         t.TableName = "par";
         t.Comment = "hello";
         Apply(t);
-        c.Check("a failed rename says the rest was applied", t.Error.Contains("only renaming") && t.GenerateSql().StartsWith("RENAME"), t.Error + t.GenerateSql());
+        c.Check("a failed rename says the rest was applied", t.Error.Contains("were applied; renaming it to par failed") && t.GenerateSql().StartsWith("RENAME"), t.Error + t.GenerateSql());
         t.TableName = "chi2";
         Apply(t);
         c.Same("  and works with a free name", "hello", t.Error + c.Value($"SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{c.Schema}' AND TABLE_NAME = 'chi2'"));

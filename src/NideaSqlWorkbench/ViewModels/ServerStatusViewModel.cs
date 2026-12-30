@@ -77,6 +77,7 @@ public sealed partial class ServerStatusViewModel : AdminPageViewModel
             string V(string k) => vars.TryGetValue(k, out var v) ? v : "";
             Info.Add(new("Host", Conn.Profile.Host + " (" + V("hostname") + ")"));
             Info.Add(new("Port", V("port")));
+            Info.Add(new("This connection", Conn.EncryptionText));
             Info.Add(new("Version", V("version")));
             Info.Add(new("Compiled for", $"{V("version_compile_os")} ({V("version_compile_machine")})"));
             Info.Add(new("Configuration file", V("config_file").Length > 0 ? V("config_file") : "(not reported)"));

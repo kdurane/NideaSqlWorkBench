@@ -1,0 +1,56 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.OptionsFileView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:OptionsFileViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel Margin="16,12">
+        <StackPanel Margin="0,0,0,10" DockPanel.Dock="Top" Spacing="2">
+            <TextBlock Classes="title" Text="Options File" />
+            <TextBlock Classes="muted" Text="The server's settings as it reads them when it starts. Only the lines you change are touched, and the old file is kept beside the new one." TextWrapping="Wrap" />
+            <SelectableTextBlock Foreground="{DynamicResource AppErrorBrush}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding Error}" TextWrapping="Wrap" />
+        </StackPanel>
+        <DockPanel Margin="0,10,0,0" DockPanel.Dock="Bottom">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Classes="dialog" Command="{Binding LoadCommand}" Content="Reload" IsEnabled="{Binding IsIdle}" />
+                <Button Classes="dialog accent" Command="{Binding SaveCommand}" Content="Save…" IsEnabled="{Binding HasChanges}" />
+            </StackPanel>
+            <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" />
+        </DockPanel>
+        <TabControl Classes="results" IsEnabled="{Binding Files.Count}">
+            <TabItem Header="Options">
+                <DockPanel Margin="0,8,0,0">
+                    <Grid Classes="form" ColumnDefinitions="Auto,420,Auto,200,*" DockPanel.Dock="Top">
+                        <TextBlock Text="File" />
+                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Files}" SelectedItem="{Binding File}" />
+                        <TextBlock Grid.Column="2" Margin="16,3,12,3" Text="Section" />
+                        <ComboBox Grid.Column="3" HorizontalAlignment="Stretch" ItemsSource="{Binding Sections}" SelectedItem="{Binding Section}" />
+                    </Grid>
+                    <StackPanel Margin="0,8,0,0" DockPanel.Dock="Bottom" Spacing="4">
+                        <Grid Classes="form" ColumnDefinitions="Auto,300,Auto,*,Auto,Auto">
+                            <TextBlock Text="Option" />
+                            <AutoCompleteBox Grid.Column="1" FilterMode="ContainsOrdinal" ItemsSource="{Binding KnownNames}" MinimumPrefixLength="1" Text="{Binding EditName}" />
+                            <TextBlock Grid.Column="2" Margin="16,3,12,3" Text="Value" />
+                            <TextBox Grid.Column="3" Text="{Binding EditValue}" />
+                            <Button Grid.Column="4" Margin="8,3,0,3" Command="{Binding SetOptionCommand}" Content="Set" ToolTip.Tip="Change the option, or add it to this section" />
+                            <Button Grid.Column="5" Margin="8,3,0,3" Command="{Binding RemoveOptionCommand}" Content="Take Out" ToolTip.Tip="Make its line a comment, so the server uses its default" />
+                        </Grid>
+                        <TextBlock MinHeight="34" MaxHeight="60" Classes="muted" Text="{Binding Description}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <DataGrid Margin="0,8,0,0" AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Width="260" x:DataType="vm:OptionRow" Binding="{Binding Name}" Header="Option" />
+                            <DataGridTextColumn Width="240" x:DataType="vm:OptionRow" Binding="{Binding ShownValue}" Header="In the File" />
+                            <DataGridTextColumn Width="240" x:DataType="vm:OptionRow" Binding="{Binding Running}" Header="Running Now" />
+                            <DataGridTextColumn Width="*" x:DataType="vm:OptionRow" Binding="{Binding Note}" Header="Note" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Whole File">
+                <TextBox Margin="0,8,0,0" AcceptsReturn="True" FontFamily="{DynamicResource EditorFontFamily}" Text="{Binding Text}" VerticalContentAlignment="Top" />
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</UserControl>

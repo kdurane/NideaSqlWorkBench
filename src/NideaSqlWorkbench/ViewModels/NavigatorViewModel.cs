@@ -294,8 +294,18 @@ public sealed partial class NavigatorViewModel : ObservableObject
                 Page("export", "Data Export"),
                 Page("import", "Data Import/Restore"),
                 Page("tableimport", "Table Data Import")),
+            Section("INSTANCE",
+                Page("service", "Startup / Shutdown"),
+                Page("logs", "Server Logs"),
+                Page("options", "Options File")),
+            Section("SCHEMA TOOLS",
+                Page("search", "Search Table Data"),
+                Page("compare", "Compare Schemas"),
+                Page("copy", "Copy Schema")),
             Section("PERFORMANCE",
-                Page("performance", "Dashboard")),
+                Page("performance", "Dashboard"),
+                Page("reports", "Performance Reports"),
+                Page("perfsetup", "Performance Schema Setup")),
         ];
     }
 
@@ -573,10 +583,52 @@ public sealed partial class NavigatorViewModel : ObservableObject
     private async Task CreateSchema()
     {
         if (SelectedConnection is not { } conn) return;
-        var name = await _shell.Dialogs.PromptAsync("Create Schema", "Name of the new schema:");
-        if (string.IsNullOrWhiteSpace(name)) return;
-        await RunDdlAsync(conn, $"CREATE DATABASE {SqlQuote.Identifier(name.Trim())} CHARACTER SET utf8mb4", null);
-        await conn.Schemas.RefreshSchemaListAsync();
+        try
+        {
+            var w = new Views.SchemaWindow(null, "utf8mb4", "", await conn.Schemas.GetCollationsAsync());
+            if (!await _shell.Dialogs.ShowDialogAsync<bool>(w)) return;
+            await RunDdlAsync(conn, $"CREATE DATABASE {SqlQuote.Identifier(w.SchemaName)} CHARACTER SET {w.Charset}" + (w.Collation.Length > 0 ? $" COLLATE {w.Collation}" : ""), null);
+            await conn.Schemas.RefreshSchemaListAsync();
+        }
+        catch (MySqlConnector.MySqlException e) { await _shell.Dialogs.ShowErrorAsync("Create Schema", e.Message); }
+    }
+
+    /// <summary>The character set and collation new tables in the schema get.</summary>
+    [RelayCommand]
+    private async Task AlterSchema(NavNode? node)
+    {
+        if (node?.Kind != NavKind.Schema || SelectedConnection is not { } conn) return;
+        try
+        {
+            var now = await conn.Meta.QueryAsync("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = @s", default, ("@s", node.Schema));
+            if (now.Count == 0) return;
+            var (charset, collation) = (now[0][0] as string ?? "", now[0][1] as string ?? "");
+            var w = new Views.SchemaWindow(node.Schema, charset, collation, await conn.Schemas.GetCollationsAsync());
+            if (!await _shell.Dialogs.ShowDialogAsync<bool>(w) || (w.Charset == charset && w.Collation == collation)) return;
+            var sql = $"ALTER DATABASE {SqlQuote.Identifier(node.Schema)} CHARACTER SET {w.Charset}" + (w.Collation.Length > 0 ? $" COLLATE {w.Collation}" : "");
+            if (await _shell.Dialogs.ConfirmAsync("Alter Schema", $"Change {node.Schema} on {conn.Where}? Only tables made from now on are affected.", "Apply", sql + ";"))
+                await RunDdlAsync(conn, sql, node.Schema);
+        }
+        catch (MySqlConnector.MySqlException e) { await _shell.Dialogs.ShowErrorAsync("Alter Schema", e.Message); }
+    }
+
+    [RelayCommand]
+    private void SearchSchema(NavNode? node)
+    {
+        if (SelectedConnection is { } conn && AdminPages.Open(_shell, conn, "search") is DataSearchViewModel page && node?.Schema is { Length: > 0 } s) page.PickOnly(s);
+    }
+
+    [RelayCommand]
+    private void CompareSchema(NavNode? node)
+    {
+        if (SelectedConnection is { } conn && AdminPages.Open(_shell, conn, "compare") is SchemaCompareViewModel page && node?.Schema is { Length: > 0 } s) (page.Source.Connection, page.Source.Schema) = (conn, s);
+    }
+
+    [RelayCommand]
+    private void CopySchema(NavNode? node)
+    {
+        if (SelectedConnection is not { } conn || AdminPages.Open(_shell, conn, "copy") is not SchemaCopyViewModel { IsRunning: false } page || node?.Schema is not { Length: > 0 } s) return;
+        (page.Source.Connection, page.Source.Schema, page.TargetName) = (conn, s, s + "_copy");
     }
 
     [RelayCommand]
@@ -597,7 +649,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
         };
         if (type.Length == 0) return;
         var sql = $"DROP {type} {name}";
-        if (!await _shell.Dialogs.ConfirmAsync($"Drop {type.ToLowerInvariant()}", $"Drop {node.Text}? This can't be undone.", "Drop", sql)) return;
+        if (!await _shell.Dialogs.ConfirmAsync($"Drop {type.ToLowerInvariant()}", $"Drop {node.Text} on {conn.Where}?\n\nThis can't be undone.", "Drop", sql)) return;
         await RunDdlAsync(conn, sql, node.Kind == NavKind.Schema ? null : node.Schema);
         if (node.Kind == NavKind.Schema) await conn.Schemas.RefreshSchemaListAsync();
     }
@@ -607,7 +659,7 @@ public sealed partial class NavigatorViewModel : ObservableObject
     {
         if (node?.Kind != NavKind.Table || SelectedConnection is not { } conn) return;
         var sql = $"TRUNCATE TABLE {SqlQuote.Qualified(node.Schema, node.Table!)}";
-        if (!await _shell.Dialogs.ConfirmAsync("Truncate table", $"Delete all rows of {node.Text}? This can't be undone.", "Truncate", sql)) return;
+        if (!await _shell.Dialogs.ConfirmAsync("Truncate table", $"Delete all rows of {node.Text} on {conn.Where}?\n\nThis can't be undone.", "Truncate", sql)) return;
         await RunDdlAsync(conn, sql, node.Schema);
     }
 
@@ -638,9 +690,14 @@ public sealed partial class NavigatorViewModel : ObservableObject
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var rows = await TableExporter.ExportAsync(conn, node.Schema, table, path, CancellationToken.None);
+            var rows = await _shell.RunExportAsync(conn, $"Export of {node.Schema}.{table} to {path}", ct => TableExporter.ExportAsync(conn, node.Schema, table, path, ct));
             entry.Status = OutputStatus.Ok;
             entry.Message = $"{rows:N0} row(s) exported";
+        }
+        catch (OperationCanceledException)
+        {
+            entry.Status = OutputStatus.Warning;
+            entry.Message = "Stopped: nothing was exported";
         }
         catch (Exception e)
         {

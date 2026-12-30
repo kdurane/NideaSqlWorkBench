@@ -103,6 +103,12 @@
                         ToolTip.Tip="Wrap long lines">
                         <PathIcon Data="{StaticResource Icon.Wrap}" />
                     </ToggleButton>
+                    <ToggleButton
+                        Classes="tool"
+                        IsChecked="{Binding CollectStats}"
+                        ToolTip.Tip="Collect query stats: count the rows read, sorts and temporary tables of each statement (ROW_COUNT() and FOUND_ROWS() then see those counting queries)">
+                        <PathIcon Data="{StaticResource Icon.Dashboard}" />
+                    </ToggleButton>
                     <Separator />
                     <PathIcon
                         Width="14"
@@ -123,6 +129,12 @@
                     Grid.Column="1"
                     Orientation="Horizontal"
                     Spacing="6">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Classes="muted"
+                        FontSize="12"
+                        Text="{Binding EncodingText}"
+                        ToolTip.Tip="The file's encoding: it's saved the same way" />
                     <ProgressBar
                         Width="60"
                         IsIndeterminate="True"
@@ -142,6 +154,8 @@
             </Grid>
         </Border>
 
+        <!--  Also in a torn-off window, which has no bar of its own.  -->
+        <Border Height="3" Background="{DynamicResource AppProductionBrush}" DockPanel.Dock="Top" IsVisible="{Binding IsProduction}" ToolTip.Tip="Production server" />
         <Grid Name="Split" RowDefinitions="*,Auto,0">
             <ae:TextEditor
                 Name="Editor"
@@ -173,6 +187,23 @@
                             Orientation="Horizontal"
                             Spacing="6"
                             ToolTip.Tip="{Binding Sql}">
+                            <StackPanel.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Pin Tab (keep when running again)" IsChecked="{Binding IsPinned, Mode=TwoWay}" ToggleType="CheckBox" />
+                                    <MenuItem Click="OnRenameResult" Header="Rename Tab…" />
+                                    <Separator />
+                                    <MenuItem Click="OnCloseResult" Header="Close Tab" />
+                                    <MenuItem Click="OnCloseOtherResults" Header="Close Other Tabs" />
+                                    <MenuItem Click="OnCloseAllResults" Header="Close All Tabs" />
+                                </ContextMenu>
+                            </StackPanel.ContextMenu>
+                            <PathIcon
+                                Width="10"
+                                Height="10"
+                                Data="{StaticResource Icon.Pin}"
+                                Foreground="{DynamicResource AppAccentBrush}"
+                                IsVisible="{Binding IsPinned}"
+                                ToolTip.Tip="Pinned: kept when the script is run again" />
                             <TextBlock VerticalAlignment="Center" Text="{Binding Title}" />
                             <TextBlock
                                 VerticalAlignment="Center"

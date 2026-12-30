@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet build NideaSqlWorkbench.slnx -c Release
+      - run: dotnet test tests/NideaSqlWorkbench.Tests -c Release --no-build
+
+  server-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb-10-11:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: wbtest
+        ports: ["127.0.0.1:3308:3306"]
+      mariadb-11-8:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: wbtest
+        ports: ["127.0.0.1:3307:3306"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet build tests/NideaSqlWorkbench.ServerChecks -c Release
+      # one server at a time: the runners are small, and each part is a process of its own
+      - run: dotnet run --project tests/NideaSqlWorkbench.ServerChecks -c Release --no-build -- 3308
+      - run: dotnet run --project tests/NideaSqlWorkbench.ServerChecks -c Release --no-build -- 3307

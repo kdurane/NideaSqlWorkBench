@@ -19,7 +19,7 @@ public sealed class HistoryService
         get
         {
             var f = Path.Combine(AppPaths.DataFolder, "history");
-            Directory.CreateDirectory(f);
+            AppPaths.CreatePrivate(f);
             return f;
         }
     }

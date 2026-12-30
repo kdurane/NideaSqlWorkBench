@@ -18,10 +18,12 @@ internal sealed class CheckContext : IDisposable
 
     public CheckContext(int port, string part)
     {
-        Schema = Prefix + part;
+        Schema = Prefix + part.Replace('-', '_');
         Folder = Directory.CreateTempSubdirectory("nsw-check-").FullName;
         AppPaths.DataFolder = Path.Combine(Folder, "data");   // never the user's own settings and history
-        AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        Dialogs = FakeDialogs.Create(out var service);
+        if (part.StartsWith("ui-")) UiChecks.StartApp(service);
+        else AppBuilder.Configure<Application>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 
         Profile = new ConnectionProfile { Name = "check", Port = port, User = "root", LastSchema = Schema };
         Endpoint = new DbEndpoint(Profile, Environment.GetEnvironmentVariable("NSW_CHECK_PASSWORD") ?? "wbtest");
@@ -32,9 +34,10 @@ internal sealed class CheckContext : IDisposable
         Sql($"USE {Schema}");
 
         var settings = new AppSettings();
-        Dialogs = FakeDialogs.Create(out var service);
         var connections = new ConnectionManager(new ConnectionStore(), new NoSecrets(), service, settings);
-        Shell = new Shell(new DockFactory(), connections, new OutputViewModel(), new HistoryService(), settings, service);
+        var factory = new DockFactory();
+        factory.InitLayout(factory.CreateLayout());
+        Shell = new Shell(factory, connections, new OutputViewModel(), new HistoryService(), settings, service);
         Connection = new ServerConnection(Profile, Endpoint.Password, settings);
         Await(Connection.OpenAsync());
     }
@@ -90,6 +93,9 @@ internal sealed class CheckContext : IDisposable
         if (EditableResult.NeedsTableKey(result)) result.TableKey = await _db.GetTableKeyAsync(Schema, result.SingleTable!);
         return result;
     }));
+
+    /// <summary>After the part restarted the server.</summary>
+    public void Reconnect() => Await(Task.Run(OpenAsync));
 
     // ---- the UI thread
 
@@ -156,6 +162,20 @@ public class FakeDialogs : DispatchProxy
     public List<string> Errors { get; } = [];
     /// <summary>Run while a question is up.</summary>
     public Action? OnConfirm { get; set; }
+    /// <summary>The titles of the questions asked, and the answer to them (yes, unless this says otherwise).</summary>
+    public List<string> Questions { get; } = [];
+    public List<string> Details { get; } = [];
+    public Func<string, bool> Answer { get; set; } = _ => true;
+    /// <summary>The answer to a question with several (null: Cancel).</summary>
+    public int? Choice { get; set; } = 0;
+    public string? SaveAs { get; set; }
+    public string? Open { get; set; }
+    /// <summary>Fills in a dialog window; what it returns is the dialog's answer.</summary>
+    public Func<Avalonia.Controls.Window, bool>? Fill { get; set; }
+    public string? Typed { get; set; }
+    public string? Password { get; set; }
+    /// <summary>The answer when an SSH or sudo password is asked for (null: Cancel).</summary>
+    public Func<string, string?>? Secret { get; set; }
 
     public static FakeDialogs Create(out IDialogService service)
     {
@@ -169,12 +189,33 @@ public class FakeDialogs : DispatchProxy
         {
             case nameof(IDialogService.ConfirmAsync):
                 OnConfirm?.Invoke();
-                return Task.FromResult(true);
+                Questions.Add((string)args![0]!);
+                Details.Add($"{args[1]}\n{args[3]}");
+                return Task.FromResult(Answer((string)args[0]!));
+            case nameof(IDialogService.ChooseAsync) or nameof(IDialogService.PickAsync):
+                Questions.Add((string)args![0]!);
+                return Task.FromResult(Choice);
+            case nameof(IDialogService.PickSaveFileAsync):
+                return Task.FromResult(SaveAs);
+            case nameof(IDialogService.PickOpenFileAsync):
+                return Task.FromResult(Open);
             case nameof(IDialogService.ShowErrorAsync):
                 Errors.Add($"{args![0]}: {args[1]}");
                 return Task.CompletedTask;
             case nameof(IDialogService.ShowInfoAsync):
+                Questions.Add((string)args![0]!);
                 return Task.CompletedTask;
+            case nameof(IDialogService.AskPasswordAsync):
+                return Task.FromResult(Password is { } pw ? (pw, false) : ((string, bool)?)null);
+            case nameof(IDialogService.AskSecretAsync):
+                Questions.Add((string)args![0]!);
+                Details.Add((string)args[1]!);
+                return Task.FromResult(Secret?.Invoke((string)args[2]!) is { } secret ? (secret, false) : ((string, bool)?)null);
+            case nameof(IDialogService.PromptAsync):
+                Questions.Add((string)args![0]!);
+                return Task.FromResult(Typed);
+            case nameof(IDialogService.ShowDialogAsync) when method.ReturnType == typeof(Task<bool>):
+                return Task.FromResult(Fill?.Invoke((Avalonia.Controls.Window)args![0]!) ?? false);
             default:
                 throw new NotSupportedException(method.Name);
         }

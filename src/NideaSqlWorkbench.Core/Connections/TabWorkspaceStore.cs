@@ -12,6 +12,9 @@ public sealed record SavedTab
     public bool IsDirty { get; init; }
     /// <summary>Hash of the file as it was last read or written, so an edited tab can tell next time if the file changed.</summary>
     public string? FileHash { get; init; }
+    /// <summary>The file's encoding when it isn't UTF-8 ("windows-1252"), to read and write it the same way.</summary>
+    public string? Encoding { get; init; }
+    public bool Bom { get; init; }
     /// <summary>An untitled tab whose text the app wrote (Select Rows...) and nobody has edited: closes without asking.</summary>
     public bool Generated { get; init; }
     /// <summary>A Select Rows tab: a throwaway query, closes without asking even after edits.</summary>
@@ -57,11 +60,8 @@ public sealed class TabWorkspaceStore(string? folder = null)
 
     public void Save(string connectionId, SavedWorkspace workspace)
     {
-        Directory.CreateDirectory(_folder);
-        var path = PathFor(connectionId);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(workspace));
-        File.Move(tmp, path, overwrite: true);
+        AppPaths.CreatePrivate(_folder);
+        AppPaths.WriteAtomic(PathFor(connectionId), JsonSerializer.Serialize(workspace));
     }
 
     public void Delete(string connectionId)

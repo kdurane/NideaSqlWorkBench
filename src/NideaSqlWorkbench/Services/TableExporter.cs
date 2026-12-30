@@ -1,3 +1,4 @@
+using NideaSqlWorkbench.Core.Db;
 using MySqlConnector;
 using NideaSqlWorkbench.Core.Sql;
 
@@ -29,11 +30,7 @@ public static class TableExporter
         {
             ct.ThrowIfCancellationRequested();
             var row = new object?[r.FieldCount];
-            for (var i = 0; i < row.Length; i++)
-            {
-                try { row[i] = r.IsDBNull(i) ? null : r.GetValue(i); }
-                catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { row[i] = r.GetString(i); }
-            }
+            for (var i = 0; i < row.Length; i++) row[i] = DbSession.ReadValue(r, i);
             yield return row;
         }
     }

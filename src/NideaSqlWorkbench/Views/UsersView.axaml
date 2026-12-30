@@ -2,6 +2,7 @@
     x:Class="NideaSqlWorkbench.Views.UsersView"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:NideaSqlWorkbench.Views"
     xmlns:vm="using:NideaSqlWorkbench.ViewModels"
     x:DataType="vm:UsersViewModel"
     Background="{DynamicResource AppPanelBackgroundBrush}">
@@ -9,12 +10,15 @@
         <!--  Accounts  -->
         <DockPanel>
             <Border Classes="toolbar" DockPanel.Dock="Top">
-                <Grid ColumnDefinitions="*,Auto,Auto">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                     <TextBox Classes="compact" Text="{Binding Filter, Delay=250}" PlaceholderText="Filter accounts" />
                     <Button Grid.Column="1" Classes="tool" Command="{Binding AddAccountCommand}" ToolTip.Tip="Add an account">
                         <PathIcon Data="{StaticResource Icon.Plus}" />
                     </Button>
-                    <Button Grid.Column="2" Classes="tool" Command="{Binding DeleteAccountCommand}" ToolTip.Tip="Delete the selected account">
+                    <Button Grid.Column="2" Classes="tool" Command="{Binding AddRoleCommand}" ToolTip.Tip="Add a role: a set of privileges to give to accounts">
+                        <PathIcon Data="{StaticResource Icon.Key}" />
+                    </Button>
+                    <Button Grid.Column="3" Classes="tool" Command="{Binding DeleteAccountCommand}" ToolTip.Tip="Delete the selected account or role">
                         <PathIcon Data="{StaticResource Icon.Minus}" />
                     </Button>
                 </Grid>
@@ -23,7 +27,7 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:UserAccount">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <PathIcon Width="13" Height="13" Data="{StaticResource Icon.User}" />
+                            <PathIcon Width="13" Height="13" Data="{Binding IconKey, Converter={x:Static v:ResourceKeyConverter.Instance}}" />
                             <TextBlock Text="{Binding Display}" />
                         </StackPanel>
                     </DataTemplate>
@@ -45,23 +49,36 @@
             </Border>
             <TabControl Classes="results">
                 <TabItem Header="Login">
-                    <Grid Margin="16,12" ColumnDefinitions="Auto,260,16,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Classes="form" VerticalAlignment="Top">
+                    <ScrollViewer>
+                    <Grid Margin="16,12" ColumnDefinitions="Auto,260,16,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Classes="form" VerticalAlignment="Top">
                         <TextBlock Text="Login Name" />
                         <TextBox Grid.Column="1" Classes="compact" Text="{Binding UserName}" />
                         <TextBlock Grid.Column="3" Classes="muted" FontSize="12" Text="The name the account logs in with." />
                         <TextBlock Grid.Row="1" Text="Limit to Hosts Matching" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding Host}" />
+                        <TextBox IsEnabled="{Binding IsUser}" Grid.Row="1" Grid.Column="1" Classes="compact" Text="{Binding Host}" />
                         <TextBlock Grid.Row="1" Grid.Column="3" Classes="muted" FontSize="12" Text="% and _ are wildcards; % allows any host, localhost only local connections." TextWrapping="Wrap" />
                         <TextBlock Grid.Row="2" Text="Password" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding Password}" />
-                        <TextBlock Grid.Row="2" Grid.Column="3" Classes="muted" FontSize="12" Text="Leave empty to keep the current password." />
+                        <TextBox IsEnabled="{Binding IsUser}" Grid.Row="2" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding Password}" />
+                        <TextBlock Grid.Row="2" Grid.Column="3" Classes="muted" FontSize="12" Text="Leave empty to keep the current password. Other ways the account can log in (unix_socket…) are kept." TextWrapping="Wrap" />
                         <TextBlock Grid.Row="3" Text="Confirm Password" />
-                        <TextBox Grid.Row="3" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding ConfirmPassword}" />
+                        <TextBox IsEnabled="{Binding IsUser}" Grid.Row="3" Grid.Column="1" Classes="compact" PasswordChar="•" Text="{Binding ConfirmPassword}" />
                         <TextBlock Grid.Row="4" Text="Authentication" />
-                        <TextBlock Grid.Row="4" Grid.Column="1" Classes="muted" Text="{Binding AuthPlugin}" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Classes="muted" Text="{Binding AuthPlugin}" TextWrapping="Wrap" IsVisible="{Binding !IsNewUser}" />
+                        <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" HorizontalAlignment="Left" IsVisible="{Binding IsNewUser}" ItemsSource="{x:Static vm:UsersViewModel.NewAuthOptions}" SelectedIndex="{Binding NewAuthIndex}" />
+                        <TextBlock Grid.Row="5" Text="Require encryption" />
+                        <ComboBox Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding IsUser}" ItemsSource="{x:Static vm:UsersViewModel.RequireOptions}" SelectedIndex="{Binding RequireIndex}" />
+                        <TextBlock Grid.Row="6" Text="Password expires" />
+                        <ComboBox Grid.Row="6" Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding IsUser}" ItemsSource="{x:Static vm:UsersViewModel.ExpiryOptions}" SelectedIndex="{Binding ExpiryIndex}" />
+                        <NumericUpDown Grid.Row="6" Grid.Column="3" Width="120" HorizontalAlignment="Left" FormatString="0 'days'" IsVisible="{Binding HasExpiryDays}" Maximum="65535" Minimum="1" Value="{Binding ExpiryDays}" />
+                        <CheckBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="3" Content="Locked: nobody can log in with it" IsChecked="{Binding IsLocked}" IsEnabled="{Binding IsUser}" />
+                        <StackPanel Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8">
+                            <Button Command="{Binding ExpirePasswordCommand}" Content="Expire Password Now…" IsVisible="{Binding IsExistingUser}" />
+                            <Button Command="{Binding RevokeAllCommand}" Content="Revoke All Privileges…" IsVisible="{Binding !IsNew}" />
+                        </StackPanel>
                     </Grid>
+                    </ScrollViewer>
                 </TabItem>
-                <TabItem Header="Account Limits">
+                <TabItem Header="Account Limits" IsVisible="{Binding IsUser}">
                     <Grid Margin="16,12" ColumnDefinitions="Auto,120,16,*" RowDefinitions="Auto,Auto,Auto,Auto" Classes="form" VerticalAlignment="Top">
                         <TextBlock Text="Max. Queries per hour" />
                         <NumericUpDown Grid.Column="1" Minimum="0" Value="{Binding MaxQueries}" FormatString="0" />
@@ -74,7 +91,7 @@
                         <TextBlock Grid.Column="3" Grid.RowSpan="4" Classes="muted" FontSize="12" Text="0 means no limit." />
                     </Grid>
                 </TabItem>
-                <TabItem Header="Administrative Roles">
+                <TabItem Header="Global Privileges">
                     <DockPanel Margin="12,8">
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
                             <Button Command="{Binding SelectDbaCommand}" Content="All (DBA)" />
@@ -131,6 +148,63 @@
                             </ScrollViewer>
                         </DockPanel>
                     </Grid>
+                </TabItem>
+                <TabItem Header="Table and Routine Privileges">
+                    <Grid Margin="12,8" ColumnDefinitions="*,16,320">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                                <TextBlock VerticalAlignment="Center" Classes="header" Text="GRANTED ON SINGLE OBJECTS" />
+                                <Button Command="{Binding RemoveObjectGrantCommand}" Content="Revoke Selected" />
+                            </StackPanel>
+                            <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding ObjectGrants}" SelectedItem="{Binding SelectedObjectGrant}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Width="220" x:DataType="vm:ObjectGrant" Binding="{Binding Display}" Header="Object" />
+                                    <DataGridTextColumn Width="*" x:DataType="vm:ObjectGrant" Binding="{Binding Text}" Header="Privileges" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <DockPanel Grid.Column="2">
+                            <StackPanel DockPanel.Dock="Top" Spacing="6">
+                                <TextBlock Classes="header" Text="ADD OR CHANGE" />
+                                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding SchemaNames}" PlaceholderText="Schema" SelectedItem="{Binding ObjectSchema}" />
+                                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding ObjectNames}" PlaceholderText="Table, view or routine" SelectedItem="{Binding ObjectName}" />
+                                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding ColumnNames}" PlaceholderText="Column" SelectedItem="{Binding ObjectColumn}" />
+                                <Button Classes="accent" Command="{Binding SetObjectGrantCommand}" Content="Add / Update" />
+                            </StackPanel>
+                            <ScrollViewer Margin="0,6,0,0">
+                                <ItemsControl ItemsSource="{Binding ObjectPrivileges}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PrivilegeItem">
+                                            <CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="Roles">
+                    <DockPanel Margin="12,8">
+                        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+                            <TextBlock Classes="muted" FontSize="12" Text="Roles are sets of privileges. An account's default role is on as soon as it logs in; others with SET ROLE. Add roles with the key button above the account list." TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsUser}">
+                                <TextBlock VerticalAlignment="Center" Text="Default role" />
+                                <ComboBox Width="220" ItemsSource="{Binding DefaultRoles}" SelectedItem="{Binding DefaultRole}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding Roles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RoleItem">
+                                        <StackPanel Orientation="Horizontal" Spacing="16">
+                                            <CheckBox Width="240" Content="{Binding Name}" IsChecked="{Binding IsGranted}" />
+                                            <CheckBox Content="may give it to others (ADMIN OPTION)" IsChecked="{Binding IsAdmin}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
                 </TabItem>
                 <TabItem Header="Grants">
                     <TextBox Margin="0" AcceptsReturn="True" BorderThickness="0" FontFamily="{DynamicResource EditorFontFamily}" IsReadOnly="True" Text="{Binding Grants}" VerticalContentAlignment="Top" />

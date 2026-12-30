@@ -18,10 +18,12 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     private readonly List<DbSession> _sessions = [];
 
     private readonly SshTunnel? _tunnel;
+    private readonly int _keepAliveSeconds;
 
     public ServerConnection(ConnectionProfile profile, string? password, AppSettings settings, SshTunnel? tunnel = null)
     {
         Profile = profile;
+        _keepAliveSeconds = settings.KeepAliveSeconds;
         _password = password;
         _tunnel = tunnel;
         Meta = Endpoint.NewSession();
@@ -51,9 +53,50 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
     /// <summary>Server-wide user accounts etc. aren't cached: admin pages read them fresh.</summary>
     public ObservableCollection<string> RecentSchemas { get; } = [];
 
+    /// <summary>"TLSv1.3 …", "not encrypted", or how it stays on this computer.</summary>
+    public string EncryptionText => Meta.Encryption.Length > 0 ? Meta.Encryption
+        : Profile.UseSsh ? "through SSH" : Profile.UsesSocket ? "local socket" : "not encrypted";
+
+    /// <summary>Data crosses a network unencrypted (not a socket, tunnel or this computer).</summary>
+    public bool IsExposed => Meta.Encryption.Length == 0 && Profile is { UseSsh: false, UsesSocket: false } &&
+                             !(Profile.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(Profile.Host, out var ip) && System.Net.IPAddress.IsLoopback(ip)));
+
+    /// <summary>The server for a question about something that can't be undone: name, address, and whether it's a live one.</summary>
+    public string Where => $"{Name} ({Profile.Summary})" + (Profile.IsProduction ? " — a PRODUCTION server" : "");
+
+    /// <summary>lower_case_table_names: 0 names as written and case matters, 1 stored in lower case, 2 as written, case ignored.</summary>
+    public int LowerCaseNames { get; private set; }
+
+    /// <summary>The name of the computer (or container) the server runs on.</summary>
+    public string HostName { get; private set; } = "";
+
+    public string? LowerCaseTableNames => LowerCaseNames == 1
+        ? "This server stores table and schema names in lower case (lower_case_table_names = 1): capitals in new names are lost."
+        : null;
+
+    private Avalonia.Threading.DispatcherTimer? _keepAlive;
+
+    private void StartKeepAlive(int seconds)
+    {
+        if (seconds <= 0) return;
+        _keepAlive = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _keepAlive.Tick += (_, _) =>
+        {
+            List<DbSession> all;
+            lock (_sessions) all = [Meta, .. _sessions];
+            foreach (var s in all) _ = Task.Run(() => s.KeepAliveAsync(seconds));
+        };
+        _keepAlive.Start();
+    }
+
     public async Task OpenAsync(CancellationToken ct = default)
     {
         await Meta.OpenAsync(ct);
+        try { LowerCaseNames = Convert.ToInt32(await Meta.ScalarAsync("SELECT @@lower_case_table_names", ct) ?? 0); }
+        catch (MySqlConnector.MySqlException) { }
+        try { HostName = await Meta.ScalarAsync("SELECT @@hostname", ct) as string ?? ""; }
+        catch (MySqlConnector.MySqlException) { }
+        StartKeepAlive(_keepAliveSeconds);
         await Schemas.RefreshSchemaListAsync(ct);
         _ = LoadCompletionListsAsync();
     }
@@ -98,15 +141,22 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
         await session.DisposeAsync();
     }
 
+    private SyntaxChecker? _syntax;
+
+    /// <summary>Checks statements as they're typed, on a connection of its own (opened the first time it's used).</summary>
+    public SyntaxChecker Syntax => _syntax ??= new SyntaxChecker(Endpoint);
+
     /// <summary>A short-lived extra connection (dumps, imports) that doesn't hold up the others.</summary>
     public DbSession NewDetachedSession() => Endpoint.NewSession();
 
     public async ValueTask DisposeAsync()
     {
+        _keepAlive?.Stop();
         List<DbSession> all;
         lock (_sessions) { all = [.. _sessions]; _sessions.Clear(); }
         foreach (var s in all) await s.DisposeAsync();
         await Meta.DisposeAsync();
+        if (_syntax is not null) await _syntax.DisposeAsync();
         if (OwnsTunnel && _tunnel is not null) await _tunnel.DisposeAsync();
     }
 }

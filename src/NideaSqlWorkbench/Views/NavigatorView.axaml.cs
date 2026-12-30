@@ -64,6 +64,11 @@ public partial class NavigatorView : UserControl
                 items.Add(new Separator());
                 items.Add(Item("Table Data Import…", vm.TableDataImportCommand));
                 items.Add(Item("Dump Schema…", vm.DumpSchemaCommand));
+                items.Add(Item("Search Table Data…", vm.SearchSchemaCommand));
+                items.Add(Item("Compare With…", vm.CompareSchemaCommand));
+                items.Add(Item("Copy Schema…", vm.CopySchemaCommand));
+                items.Add(new Separator());
+                items.Add(Item("Alter Schema…", vm.AlterSchemaCommand));
                 items.Add(Item("Drop Schema…", vm.DropCommand));
                 break;
             case NavKind.Table:

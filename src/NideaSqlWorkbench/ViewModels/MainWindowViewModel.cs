@@ -27,9 +27,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public string WindowTitle => _shell.ActiveConnection is { } c ? $"Nidea SQL Workbench — {c.Name}" : "Nidea SQL Workbench";
 
-    public string StatusConnection => _shell.ActiveConnection is { } c ? $"{c.Name} · {c.Profile.Summary} · {c.Info.DisplayName}" : "Not connected";
+    public string StatusConnection => _shell.ActiveConnection is { } c ? $"{c.Name} · {c.Profile.Summary} · {c.Info.DisplayName} · {c.EncryptionText}" : "Not connected";
     public SqlEditorViewModel? ActiveEditor => _shell.ActiveDocument as SqlEditorViewModel;
     public bool HasConnection => _shell.ActiveConnection is not null;
+    /// <summary>The active connection is marked as a live server: the window shows a red bar.</summary>
+    public bool IsProduction => _shell.ActiveConnection?.Profile.IsProduction == true;
+    public string ProductionText => _shell.ActiveConnection is { } c ? $"PRODUCTION — {c.Name}" : "";
     public bool IsDark => Settings.Theme == "Dark";
 
     private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
@@ -38,6 +41,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(WindowTitle));
         OnPropertyChanged(nameof(ActiveEditor));
         OnPropertyChanged(nameof(HasConnection));
+        OnPropertyChanged(nameof(IsProduction));
+        OnPropertyChanged(nameof(ProductionText));
     }
 
     [RelayCommand]
@@ -60,14 +65,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         var path = await _shell.Dialogs.PickOpenFileAsync("Open SQL Script", ("SQL scripts", ["*.sql"]), ("All files", ["*"]));
         if (path is null) return;
-        string text;
-        try { text = await File.ReadAllTextAsync(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            await _shell.Dialogs.ShowErrorAsync("Open SQL Script", $"Couldn't read {path}:\n{e.Message}");
-            return;
-        }
-        _shell.NewQuery(c, text, ActiveEditor?.CurrentSchema).SetFile(path, text);
+        if (await ScriptFiles.OpenAsync(_shell.Dialogs, path) is not { } script) return;
+        var (text, encoding) = script;
+        _shell.NewQuery(c, text, ActiveEditor?.CurrentSchema).SetFile(path, text, encoding);
     }
 
     [RelayCommand]
@@ -118,13 +118,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         _shell.IsShuttingDown = true;
         _shell.AutoSaver.SaveAllAndFreeze();
-        foreach (var d in Factory.AllDocuments().ToList())
-            if (!await d.ConfirmCloseAsync())
-            {
-                _shell.IsShuttingDown = false;
-                foreach (var c in _shell.Connections.Open) _shell.AutoSaver.Unfreeze(c);
-                return false;
-            }
+        async Task<bool> AllAgree()
+        {
+            foreach (var d in Factory.AllDocuments().ToList())
+                if (!await d.ConfirmCloseAsync()) return false;
+            return await _shell.ConfirmStopExportsAsync(null);
+        }
+        if (!await AllAgree())
+        {
+            _shell.IsShuttingDown = false;
+            foreach (var c in _shell.Connections.Open) _shell.AutoSaver.Unfreeze(c);
+            return false;
+        }
         foreach (var c in _shell.Connections.Open.ToList())
         {
             try { await _shell.Connections.CloseAsync(c); }

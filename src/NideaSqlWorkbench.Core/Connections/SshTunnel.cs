@@ -58,6 +58,45 @@ public sealed class SshTunnel : IAsyncDisposable
     public static async Task<SshTunnel> OpenAsync(ConnectionProfile p, string? savedSecret, ISshPrompts prompts,
         Action<string>? secretUsed, CancellationToken ct)
     {
+        var (client, info, trust) = await LoginAsync(p, savedSecret, prompts, secretUsed, ct);
+        return new SshTunnel(info, trust, p.Host, (uint)p.Port, client, StartForward(client, 0, p.Host, (uint)p.Port));
+    }
+
+    /// <summary>A login to run commands with (Server Logs, Options File, Startup / Shutdown), apart from any tunnel.</summary>
+    public static async Task<Server.IShell> OpenShellAsync(ConnectionProfile p, string? savedSecret, ISshPrompts prompts, Action<string>? secretUsed, CancellationToken ct)
+    {
+        var (client, info, _) = await LoginAsync(p, savedSecret, prompts, secretUsed, ct);
+        return new Shell(client, $"{info.Username}@{info.Host}");
+    }
+
+    private sealed class Shell(SshClient client, string name) : Server.IShell
+    {
+        public string Name => name;
+
+        public async Task<Server.ShellResult> RunAsync(string command, byte[]? input, CancellationToken ct)
+        {
+            if (!client.IsConnected) await client.ConnectAsync(ct);
+            // sh, whatever the login shell is
+            using var cmd = client.CreateCommand("LC_ALL=C exec /bin/sh -c " + Server.ServerMachine.Quote(command));
+            var running = cmd.ExecuteAsync(ct);
+            await using (var stdin = cmd.CreateInputStream())
+                if (input is not null) await stdin.WriteAsync(input, ct);
+            using var output = new MemoryStream();
+            await cmd.OutputStream.CopyToAsync(output, ct);
+            await running;
+            return new(cmd.ExitStatus ?? -1, output.ToArray(), cmd.Error);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            client.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private static async Task<(SshClient Client, ConnectionInfo Info, HostKeyCheck Trust)> LoginAsync(ConnectionProfile p, string? savedSecret,
+        ISshPrompts prompts, Action<string>? secretUsed, CancellationToken ct)
+    {
         if (p.SshHost.Trim().Length == 0) throw new InvalidOperationException("The connection uses SSH but has no SSH host.");
         var user = p.SshUser.Trim().Length > 0 ? p.SshUser.Trim() : Environment.UserName;
         var secret = savedSecret;
@@ -95,9 +134,8 @@ public sealed class SshTunnel : IAsyncDisposable
                 continue;
             }
             await trust.SaveIfNewAsync();
-            var forward = StartForward(client, 0, p.Host, (uint)p.Port);
             if (secret is not null && secret != savedSecret) secretUsed?.Invoke(secret);
-            return new SshTunnel(info, trust, p.Host, (uint)p.Port, client, forward);
+            return (client, info, trust);
         }
         throw new InvalidOperationException("SSH login failed.");
     }

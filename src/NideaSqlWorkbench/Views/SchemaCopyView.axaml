@@ -1,0 +1,40 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.SchemaCopyView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:s="using:NideaSqlWorkbench.Services"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:SchemaCopyViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel Margin="16,12">
+        <StackPanel Margin="0,0,0,12" DockPanel.Dock="Top" Spacing="2">
+            <TextBlock Classes="title" Text="Copy Schema" />
+            <TextBlock Classes="muted" Text="Copies a schema to another name, or to a schema on another open connection. The source is only read." TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Margin="0,12,0,0" DockPanel.Dock="Bottom" Spacing="8">
+            <TextBlock Classes="error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding Error}" TextWrapping="Wrap" />
+            <ProgressBar Height="6" Maximum="100" Value="{Binding Progress}" />
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="dialog" Command="{Binding CancelCommand}" Content="Cancel" IsEnabled="{Binding IsRunning}" />
+                    <Button Classes="dialog accent" Command="{Binding StartCommand}" Content="Start Copy" IsEnabled="{Binding !IsRunning}" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+        <Grid VerticalAlignment="Top" Classes="form" ColumnDefinitions="Auto,240,260,*" IsEnabled="{Binding !IsRunning}" RowDefinitions="Auto,Auto,Auto">
+            <TextBlock Text="Copy" />
+            <ComboBox Grid.Column="1" Margin="0,3,8,3" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=s:ServerConnection}" ItemsSource="{Binding Source.Connections}" SelectedItem="{Binding Source.Connection}" />
+            <ComboBox Grid.Column="2" HorizontalAlignment="Stretch" ItemsSource="{Binding Source.Schemas}" PlaceholderText="(schema)" SelectedItem="{Binding Source.Schema}" />
+            <TextBlock Grid.Row="1" Text="To" />
+            <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,3,8,3" HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name, DataType=s:ServerConnection}" ItemsSource="{Binding Target.Connections}" SelectedItem="{Binding Target.Connection}" />
+            <TextBox Grid.Row="1" Grid.Column="2" PlaceholderText="Schema name (made if it isn't there)" Text="{Binding TargetName}" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,8,0,0" Spacing="4">
+                <CheckBox Content="Copy the rows (off: structure only)" IsChecked="{Binding IncludeData}" />
+                <CheckBox Content="Copy stored procedures, functions and events" IsChecked="{Binding IncludeRoutines}" />
+                <CheckBox Content="Make the account connected there the definer of views, routines, triggers and events" IsChecked="{Binding StripDefiners}" />
+                <CheckBox Content="Replace tables and views that are already there (their rows are lost)" IsChecked="{Binding Replace}" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

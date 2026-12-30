@@ -108,9 +108,9 @@ public class ServerVersionTests
     public void RestoreIntoAnotherSchemaRetargetsTriggerHeaderOnly()
     {
         // Workbench-style: schema-qualified name; the body's own schema reference is left alone
-        var wb = "CREATE DEFINER=`SYSUSER`@`%` TRIGGER `MariaDB_practice`.`bom_AFTER_INSERT` AFTER INSERT ON `bom` FOR EACH ROW\n" +
-                 "BEGIN\ninsert into `MariaDB_practice`.log (a) values (1);\nEND";
-        Assert.Equal(wb.Replace("TRIGGER `MariaDB_practice`.", "TRIGGER `copy`."), SqlNames.RetargetTrigger(wb, "copy"));
+        var wb = "CREATE DEFINER=`appuser`@`%` TRIGGER `shop_test`.`bom_AFTER_INSERT` AFTER INSERT ON `bom` FOR EACH ROW\n" +
+                 "BEGIN\ninsert into `shop_test`.log (a) values (1);\nEND";
+        Assert.Equal(wb.Replace("TRIGGER `shop_test`.", "TRIGGER `copy`."), SqlNames.RetargetTrigger(wb, "copy"));
         // unquoted, both qualified, inside the dump's /*!50003 */ wrapper, several events with UPDATE OF
         Assert.Equal("/*!50003 CREATE DEFINER=`root`@`%` TRIGGER `copy`.newer_of AFTER DELETE OR UPDATE OF `to_date`, `vector` ON `copy`.newer FOR EACH ROW SET @x = 1 */",
             SqlNames.RetargetTrigger("/*!50003 CREATE DEFINER=`root`@`%` TRIGGER vertest.newer_of AFTER DELETE OR UPDATE OF `to_date`, `vector` ON vertest.newer FOR EACH ROW SET @x = 1 */", "copy"));

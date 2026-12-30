@@ -27,6 +27,7 @@ public partial class App : Application
     {
         Views.DockChrome.Register();
         AppPaths.MoveOldDataFolder();
+        AppPaths.MakePrivate();
         var settings = AppSettings.Load();
         ApplySettings(settings);
         settings.PropertyChanged += (_, _) => ApplySettings(settings);
@@ -44,6 +45,9 @@ public partial class App : Application
         services.AddSingleton<NavigatorViewModel>();
         services.AddSingleton<InformationViewModel>();
         services.AddSingleton<HistoryViewModel>();
+        services.AddSingleton<SnippetStore>();
+        services.AddSingleton<SnippetsViewModel>();
+        services.AddSingleton<SqlHelpViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         services.AddSingleton<DockViewCache>();
         ServiceOverrides?.Invoke(services);

@@ -38,6 +38,12 @@ public sealed class DialogService : IDialogService
     public async Task<bool> ConfirmAsync(string title, string message, string okText = "OK", string? detail = null) =>
         await ShowDialogAsync<bool>(new MessageWindow(title, message, detail, okText, "Cancel"));
 
+    public async Task<int?> ChooseAsync(string title, string message, params string[] answers) =>
+        await ShowDialogAsync<int?>(new ChoiceWindow(title, message, answers));
+
+    public async Task<int?> PickAsync(string title, string message, IReadOnlyList<string> options, int selected = 0) =>
+        await ShowDialogAsync<int?>(new PickWindow(title, message, options, selected));
+
     public Task ShowErrorAsync(string title, string message) => ShowDialogAsync<bool>(new MessageWindow(title, message, null, "OK", null, isError: true));
 
     public Task ShowInfoAsync(string title, string message) => ShowDialogAsync<bool>(new MessageWindow(title, message, null, "OK", null));

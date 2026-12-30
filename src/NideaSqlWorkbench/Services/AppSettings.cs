@@ -66,9 +66,21 @@ public sealed partial class AppSettings : ObservableObject
     [ObservableProperty]
     public partial bool AutoCompletion { get; set; } = true;
 
+    /// <summary>Underline syntax errors while typing (the server parses the statement, without running it).</summary>
+    [ObservableProperty]
+    public partial bool SyntaxCheck { get; set; } = true;
+
+    /// <summary>Marks in the margin to fold statements and blocks away.</summary>
+    [ObservableProperty]
+    public partial bool CodeFolding { get; set; } = true;
+
     /// <summary>Refuse UPDATE/DELETE without a WHERE or LIMIT on a key (sql_safe_updates), like Workbench's safe mode.</summary>
     [ObservableProperty]
-    public partial bool SafeUpdates { get; set; }
+    public partial bool SafeUpdates { get; set; } = true;
+
+    /// <summary>Ping connections idle this long, so a firewall or the server doesn't drop them (0 = don't).</summary>
+    [ObservableProperty]
+    public partial int KeepAliveSeconds { get; set; } = 300;
 
     /// <summary>Save the open query tabs of each connection and reopen them on the next connect.</summary>
     [ObservableProperty]
@@ -94,5 +106,5 @@ public sealed partial class AppSettings : ObservableObject
         return new AppSettings();
     }
 
-    public void Save() => File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+    public void Save() => AppPaths.WriteAtomic(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
 }

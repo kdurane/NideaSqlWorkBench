@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using NideaSqlWorkbench.Core.Connections;
 using NideaSqlWorkbench.Core.Db;
 using NideaSqlWorkbench.Core.Sql;
+using NideaSqlWorkbench.Core.Text;
 using NideaSqlWorkbench.Services;
 using MySqlConnector;
 
@@ -68,6 +69,19 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     public Core.Completion.CompletionEngine Completion => _connection.Completion;
 
     public ObservableCollection<ResultSetViewModel> Results { get; } = [];
+
+    /// <summary>Result tabs one run may open (Workbench's limit too): a script of a thousand SELECTs would take all the memory.</summary>
+    public const int MaxResults = 50;
+
+    /// <summary>The script file's encoding: saved the way it was opened.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EncodingText))]
+    public partial FileEncoding Encoding { get; set; } = FileEncoding.Utf8;
+
+    /// <summary>Shown in the toolbar when it isn't plain UTF-8.</summary>
+    public string EncodingText => Encoding == FileEncoding.Utf8 ? "" : Encoding.DisplayName;
+
+    public bool IsProduction => _connection.Profile.IsProduction;
     public IReadOnlyList<string> Schemas => _connection.Schemas.SchemaNames;
 
     public static IReadOnlyList<RowLimitOption> RowLimitOptions { get; } =
@@ -108,6 +122,10 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     [ObservableProperty]
     public partial bool WordWrap { get; set; }
 
+    /// <summary>Count what the server does for each statement (the results' Query Stats view).</summary>
+    [ObservableProperty]
+    public partial bool CollectStats { get; set; }
+
     [ObservableProperty]
     public partial string? FilePath { get; set; }
 
@@ -146,6 +164,8 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         FilePath = FilePath,
         IsDirty = FilePath is not null && IsDirty,
         FileHash = _disk?.Hash,
+        Encoding = Encoding == FileEncoding.Utf8 ? null : Encoding.Name,
+        Bom = Encoding.Bom,
         Generated = FilePath is null && !IsDirty,
         Scratch = IsScratch,
         Schema = CurrentSchema,
@@ -159,13 +179,14 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         FilePath = tab.FilePath;
         IsScratch = tab.Scratch;
+        if (tab.Encoding is { } name) Encoding = new FileEncoding(name, tab.Bom);
         // untitled: edited unless the app wrote the text (saves from before Generated existed count as edited)
         IsDirty = tab.FilePath is null ? !tab.Generated : tab.IsDirty;
         _restoredCaret = Math.Clamp(tab.Caret, 0, Document.TextLength);
         if (tab.FilePath is not { } path) return;
         // unedited: the text was just read from the file. Edited: compare against the file as it was when saved, so
         // a change made while the app was closed is still noticed (older saves have no hash: take the file as it is)
-        if (!IsDirty || tab.FileHash is null) _disk = FileStamp.Of(path, IsDirty ? null : Document.Text);
+        if (!IsDirty || tab.FileHash is null) _disk = FileStamp.Of(path, IsDirty ? null : Document.Text, Encoding);
         else _disk = new FileStamp(DateTime.MinValue, -1, tab.FileHash);
     }
 
@@ -218,7 +239,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     // ---------------------------------------------------------------- running
 
     /// <summary>How this session reads '\' in strings (off under NO_BACKSLASH_ESCAPES), so statements split where the server would.</summary>
-    private bool BackslashEscapes => !(_session?.NoBackslashEscapes ?? _connection.Profile.SqlMode.Contains("NO_BACKSLASH_ESCAPES", StringComparison.OrdinalIgnoreCase));
+    public bool BackslashEscapes => !(_session?.NoBackslashEscapes ?? _connection.Profile.SqlMode.Contains("NO_BACKSLASH_ESCAPES", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Runs the selection, or the whole script if nothing is selected (Ctrl+Shift+Enter).</summary>
     [RelayCommand]
@@ -247,15 +268,47 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         return RunAsync([statement]);
     }
 
+    private ResultViewMode _nextView = ResultViewMode.Grid;
+
+    /// <summary>Runs the selection or the whole script and shows the results as text.</summary>
+    [RelayCommand]
+    private Task ExecuteAllToText()
+    {
+        _nextView = ResultViewMode.Text;
+        return ExecuteAll();
+    }
+
+    /// <summary>Runs the statement under the caret and shows the result a column per line (the mysql client's \G).</summary>
+    [RelayCommand]
+    private Task ExecuteCurrentVertical()
+    {
+        _nextView = ResultViewMode.Vertical;
+        return ExecuteCurrent();
+    }
+
     /// <summary>EXPLAIN for the statement under the caret: the plan table and the visual plan.</summary>
     [RelayCommand]
     private async Task Explain()
     {
-        var caret = View?.CaretOffset ?? 0;
-        var statement = View is { SelectionLength: > 0 } v
-            ? new SqlStatement(Document.Text.Substring(v.SelectionStart, v.SelectionLength).Trim().TrimEnd(';'), v.SelectionStart, v.SelectionStart + v.SelectionLength, 1)
-            : SqlScript.StatementAt(Document.Text, caret, BackslashEscapes);
+        SqlStatement? statement;
+        if (View is { SelectionLength: > 0 } v)
+        {
+            // one statement only: the server would run whatever followed the first ';' for real
+            var selected = SqlScript.Split(Document.Text.Substring(v.SelectionStart, v.SelectionLength), BackslashEscapes);
+            if (selected.Count > 1)
+            {
+                await _shell.Dialogs.ShowInfoAsync("Explain", $"The selection has {selected.Count} statements. Select one, or put the cursor in it.");
+                return;
+            }
+            statement = selected.FirstOrDefault();
+        }
+        else statement = SqlScript.StatementAt(Document.Text, View?.CaretOffset ?? 0, BackslashEscapes);
         if (statement is null) return;
+        if (statement.Verb is not ("SELECT" or "WITH" or "INSERT" or "REPLACE" or "UPDATE" or "DELETE" or "TABLE" or "VALUES"))
+        {
+            await _shell.Dialogs.ShowInfoAsync("Explain", "Only SELECT, INSERT, REPLACE, UPDATE and DELETE have an execution plan.");
+            return;
+        }
         if (await SessionAsync() is not { } session) return;
         var json = await session.QueryTableAsync("EXPLAIN FORMAT=JSON " + statement.Text);
         if (json.Error is not null)
@@ -282,9 +335,21 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         Status = "Stopping…";
     }
 
+    /// <summary>On a connection marked as production: dangerous statements are listed before anything runs.</summary>
+    private async Task<bool> ConfirmProductionAsync(List<SqlStatement> statements)
+    {
+        var risky = statements.Select(s => (s.Text, Why: Dangerous.Why(s))).Where(s => s.Why is not null).ToList();
+        return risky.Count == 0 || await _shell.Dialogs.ConfirmAsync("Production server",
+            $"{_connection.Name} is marked as a PRODUCTION server. " + (risky.Count == 1 ? "This statement can't easily be undone:" : $"These {risky.Count} statements can't easily be undone:"),
+            "Run on production", string.Join("\n\n", risky.Take(100).Select(s => $"-- {s.Why}\n{(s.Text.Length > 2000 ? s.Text[..2000] + "…" : s.Text)};")));
+    }
+
     private async Task RunAsync(List<SqlStatement> statements)
     {
+        var view = _nextView;
+        _nextView = ResultViewMode.Grid;
         if (statements.Count == 0 || IsBusy) return;
+        if (IsProduction && !await ConfirmProductionAsync(statements)) return;
         if (await SessionAsync() is not { } session)
         {
             await _shell.Dialogs.ShowErrorAsync("Not connected", Status);
@@ -292,6 +357,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         }
 
         View?.ClearErrors();
+        session.CollectStats = CollectStats;
         IsBusy = true;
         _runCts = new CancellationTokenSource();
         _runWatch.Restart();
@@ -335,13 +401,16 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
                         errors++;
                         if (st.Start >= 0) View?.MarkError(st.Start, st.End - st.Start, result.Error);
                     }
-                    if (result.HasResultSet)
+                    if (result.HasResultSet && newResults.Count >= MaxResults)
+                        e.Message += $" — not shown: a run opens at most {MaxResults} result tabs";
+                    else if (result.HasResultSet)
                     {
                         var needsKey = EditableResult.NeedsTableKey(result);
                         var rs = new ResultSetViewModel(result, ++_resultNumber, session.CurrentSchema, ApplyChangesAsync, keyPending: needsKey)
                         {
                             WidthScope = _connection.Profile.Id,
                         };
+                        if (view != ResultViewMode.Grid) rs.ShowAs(view);
                         newResults.Add(rs);
                         if (needsKey) _ = LoadTableKeyAsync(rs);
                     }
@@ -382,8 +451,8 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
 
         if (newResults.Count > 0)
         {
-            // results that still have unsaved edits stay; others are replaced
-            foreach (var old in Results.Where(r => !r.HasChanges).ToList()) Results.Remove(old);
+            // results that are pinned or still have unsaved edits stay; others are replaced
+            foreach (var old in Results.Where(r => !r.HasChanges && !r.IsPinned).ToList()) Results.Remove(old);
             foreach (var r in newResults) Results.Add(r);
             SelectedResult = newResults[0];
             ResultsVisible = true;
@@ -451,7 +520,9 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         try
         {
+            _lastSimpleFailed = true;
             await session.ExecuteForUserAsync(sql, needsState);
+            _lastSimpleFailed = false;
             _shell.Output.Add(_connection.Name, sql, "OK", OutputStatus.Ok);
         }
         catch (Exception e)
@@ -583,23 +654,63 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     }
 
     [RelayCommand]
-    private void CloseResult(ResultSetViewModel? result)
+    private Task CloseResult(ResultSetViewModel? result) => CloseResultsAsync(result is null ? [] : [result]);
+
+    [RelayCommand]
+    private Task CloseOtherResults(ResultSetViewModel? result) => CloseResultsAsync([.. Results.Where(r => r != result && !r.IsPinned)]);
+
+    [RelayCommand]
+    private Task CloseAllResults() => CloseResultsAsync([.. Results.Where(r => !r.IsPinned)]);
+
+    private async Task CloseResultsAsync(List<ResultSetViewModel> close)
     {
-        if (result is null) return;
-        Results.Remove(result);
+        var edited = close.Count(r => r.HasChanges);
+        if (edited > 0 && !await _shell.Dialogs.ConfirmAsync("Unsaved edits",
+                edited == 1 ? $"{close.First(r => r.HasChanges).Title} has edits that haven't been applied. Close and lose them?" : $"{edited} results have edits that haven't been applied. Close and lose them?", "Close"))
+            return;
+        foreach (var r in close) Results.Remove(r);
         if (Results.Count == 0) ResultsVisible = false;
     }
+
+    [RelayCommand]
+    private async Task RenameResult(ResultSetViewModel? result)
+    {
+        if (result is not null && await _shell.Dialogs.PromptAsync("Rename Result", "Name for the tab (empty: its number):", result.Title) is { } name)
+            result.Name = name.Trim() == $"Result {result.Number}" ? "" : name.Trim();
+    }
+
+    [RelayCommand]
+    private Task Help() => _shell.Help?.ShowForAsync(Document.Text, View?.CaretOffset ?? 0, activate: true) ?? Task.CompletedTask;
+
+    /// <summary>The caret moved and stopped: the Help panel may be following it.</summary>
+    public void CaretSettled()
+    {
+        if (_shell.Help is { FollowCaret: true } help) _ = help.ShowForAsync(Document.Text, View?.CaretOffset ?? 0, activate: false);
+    }
+
+    /// <summary>Keeps the selection (or the statement under the caret) as a snippet.</summary>
+    [RelayCommand]
+    private Task SaveSnippet()
+    {
+        var sql = View is { SelectionLength: > 0 } v ? Document.GetText(v.SelectionStart, v.SelectionLength)
+            : SqlScript.StatementAt(Document.Text, View?.CaretOffset ?? 0, BackslashEscapes)?.Text is { } s ? s + ";\n" : "";
+        return _shell.Snippets?.AddAsync(sql) ?? Task.CompletedTask;
+    }
+
+    /// <summary>Checks this server's grammar as the user types; null until connected.</summary>
+    public SyntaxChecker? Syntax => IsConnecting || _session is null ? null : _connection.Syntax;
 
     [RelayCommand]
     private void ToggleResults() => ResultsVisible = !ResultsVisible;
 
     // ---------------------------------------------------------------- text
 
-    public void InsertAtCaret(string text)
+    /// <param name="caretIn">Where in the inserted text to leave the caret (default: after it).</param>
+    public void InsertAtCaret(string text, int? caretIn = null)
     {
         var caret = Math.Clamp(View?.CaretOffset ?? Document.TextLength, 0, Document.TextLength);
         Document.Insert(caret, text);
-        View?.CaretOffset = caret + text.Length;
+        View?.CaretOffset = caret + (caretIn ?? text.Length);
         _shell.Activate(this);
         View?.FocusEditor();
     }
@@ -619,27 +730,23 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
     {
         var path = await _shell.Dialogs.PickOpenFileAsync("Open SQL Script", ("SQL scripts", ["*.sql"]), ("All files", ["*"]));
         if (path is null) return;
-        string text;
-        try { text = await File.ReadAllTextAsync(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            await _shell.Dialogs.ShowErrorAsync("Open SQL Script", $"Couldn't read {path}:\n{e.Message}");
-            return;
-        }
+        if (await ScriptFiles.OpenAsync(_shell.Dialogs, path) is not { } script) return;
+        var (text, encoding) = script;
         if (Document.TextLength == 0 && FilePath is null)
         {
             Document.Text = text;
-            SetFile(path, text);
+            SetFile(path, text, encoding);
         }
-        else _shell.NewQuery(_connection, text, CurrentSchema).SetFile(path, text);
+        else _shell.NewQuery(_connection, text, CurrentSchema).SetFile(path, text, encoding);
     }
 
     /// <summary>The tab now shows <paramref name="path"/>, whose contents are <paramref name="text"/> (just read or written).</summary>
-    public void SetFile(string path, string text)
+    public void SetFile(string path, string text, FileEncoding encoding)
     {
+        Encoding = encoding;
         FilePath = path;
         IsDirty = false;
-        _disk = FileStamp.Of(path, text);
+        _disk = FileStamp.Of(path, text, encoding);
     }
 
     /// <summary>The file as this tab last read or wrote it: to notice when something else changes it.</summary>
@@ -653,13 +760,13 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         public bool Matches(FileInfo f) => f.Exists ? f.LastWriteTimeUtc == WriteUtc && f.Length == Length : Length < 0 && Hash == "";
 
         /// <summary>The file now; <paramref name="text"/> is its contents when already known (null: read it).</summary>
-        public static FileStamp Of(string path, string? text)
+        public static FileStamp Of(string path, string? text, FileEncoding encoding)
         {
             try
             {
                 var f = new FileInfo(path);
                 if (!f.Exists) return Missing;
-                return new FileStamp(f.LastWriteTimeUtc, f.Length, HashOf(text ?? File.ReadAllText(path)));
+                return new FileStamp(f.LastWriteTimeUtc, f.Length, HashOf(text ?? ScriptFiles.Read(path, encoding).Text));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Missing; }
         }
@@ -691,9 +798,10 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
                 }
                 return;
             }
-            string text;
-            try { text = await File.ReadAllTextAsync(path); }
+            ScriptText file;
+            try { file = await Task.Run(() => ScriptFiles.Read(path, Encoding)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }   // mid-write: try next time
+            var text = file.Text;
             var stamp = new FileStamp(info.LastWriteTimeUtc, info.Length, FileStamp.HashOf(text));
             var previous = _disk;
             _disk = stamp;   // before asking: the dialog takes the focus away and gives it back
@@ -712,12 +820,12 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
             // the file may have changed again while the question was up
             if (!_disk.Matches(new FileInfo(path)))
             {
-                try { text = await File.ReadAllTextAsync(path); }
+                try { file = await Task.Run(() => ScriptFiles.Read(path, Encoding)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
             var caret = View?.CaretOffset ?? 0;
-            Document.Text = text;   // one undo step: Ctrl+Z gets the old text back
-            SetFile(path, text);
+            Document.Text = file.Text;   // one undo step: Ctrl+Z gets the old text back
+            SetFile(path, file.Text, file.Encoding);
             if (View is { } v) v.CaretOffset = Math.Min(caret, Document.TextLength);
         }
         finally
@@ -738,7 +846,7 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         var path = FilePath;
         if (_disk is { } known && !known.Matches(new FileInfo(path)))
         {
-            var now = FileStamp.Of(path, null);
+            var now = FileStamp.Of(path, null, Encoding);
             if (now.Hash != known.Hash && now.Length >= 0 &&
                 !await _shell.Dialogs.ConfirmAsync("File changed", $"{Path.GetFileName(path)} has been changed outside Nidea SQL Workbench since it was opened. Overwrite it with this tab's text?", "Overwrite", path))
                 return;
@@ -751,8 +859,16 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         try
         {
             var text = Document.Text;
-            await File.WriteAllTextAsync(path, text);
-            SetFile(path, text);
+            var encoding = Encoding;
+            if (!encoding.CanEncode(text))
+            {
+                if (!await _shell.Dialogs.ConfirmAsync("Save SQL Script",
+                        $"The text has characters that {encoding.DisplayName}, the file's encoding, doesn't have. Save it as UTF-8 instead?", "Save as UTF-8"))
+                    return false;
+                encoding = FileEncoding.Utf8;
+            }
+            await Task.Run(() => TextFile.Write(path, text, encoding));
+            SetFile(path, text, encoding);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -786,8 +902,22 @@ public sealed partial class SqlEditorViewModel : WorkbenchDocument, ISavedTab
         if (Results.Any(r => r.HasChanges) &&
             !await _shell.Dialogs.ConfirmAsync("Unsaved edits", "A result has edits that haven't been applied. Close and lose them?", "Close"))
             return false;
-        return true;
+        return await ConfirmTransactionAsync();
     }
+
+    /// <summary>An open transaction is rolled back by the server when the tab's connection closes: commit it, or let it go?</summary>
+    private async Task<bool> ConfirmTransactionAsync()
+    {
+        if (IsBusy || _session is not { InTransaction: true } session) return true;   // stopping a running query: asked already
+        var answer = await _shell.Dialogs.ChooseAsync("Open transaction",
+            $"{Title} has a transaction open on {_connection.Name}. Closing it rolls back every change made in it.", "Commit and close", "Roll back and close");
+        if (answer is not { } a) return false;
+        await RunSimpleAsync(session, a == 0 ? "COMMIT" : "ROLLBACK");
+        // a COMMIT that failed (said already) keeps the tab open; after a failed ROLLBACK the server does it anyway
+        return a == 1 || !_lastSimpleFailed;
+    }
+
+    private bool _lastSimpleFailed;
 
     public override void Closed()
     {

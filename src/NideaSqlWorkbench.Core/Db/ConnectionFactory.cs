@@ -35,6 +35,20 @@ public static class ConnectionFactory
                 _ => MySqlSslMode.Preferred,
             },
         };
+        if (p.UsesSocket && hostOverride is null)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                b.Server = ".";
+                b.ConnectionProtocol = MySqlConnectionProtocol.NamedPipe;
+                b.PipeName = p.Socket;
+            }
+            else
+            {
+                b.Server = p.Socket;
+                b.ConnectionProtocol = MySqlConnectionProtocol.UnixSocket;
+            }
+        }
         if (p.SslCa.Length > 0) b.SslCa = p.SslCa;
         if (p.SslCert.Length > 0) b.SslCert = p.SslCert;
         if (p.SslKey.Length > 0) b.SslKey = p.SslKey;

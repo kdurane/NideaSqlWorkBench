@@ -12,6 +12,25 @@ public static class SqlQuote
     public static string Qualified(string schema, string name) =>
         string.IsNullOrEmpty(schema) ? Identifier(name) : Identifier(schema) + "." + Identifier(name);
 
+    /// <summary>The text of a quoted string token ('it''s' → it's), backslash escapes read the server's default way.</summary>
+    public static string Unquote(string token)
+    {
+        if (token.Length < 2 || token[0] is not ('\'' or '"') || token[^1] != token[0]) return token;
+        var sb = new System.Text.StringBuilder();
+        for (var i = 1; i < token.Length - 1; i++)
+        {
+            if (token[i] == token[0]) i++;   // doubled
+            else if (token[i] == '\\' && i + 1 < token.Length - 1)
+            {
+                i++;
+                sb.Append(token[i] switch { 'n' => '\n', 'r' => '\r', 't' => '\t', '0' => '\0', 'b' => '\b', 'Z' => '\x1a', var c => c });
+                continue;
+            }
+            sb.Append(token[i]);
+        }
+        return sb.ToString();
+    }
+
     /// <summary>Quotes a name only if it needs it (reserved word, odd characters), for readable generated SQL.</summary>
     public static string IdentifierIfNeeded(string name)
     {
@@ -84,6 +103,7 @@ public static class SqlQuote
 
     private static string LiteralCore(object? value, Func<string, string> str) => value switch
     {
+        SqlExpression e => e.Text,
         null or DBNull => "NULL",
         bool b => b ? "1" : "0",
         byte[] bytes => bytes.Length == 0 ? "''" : "0x" + Convert.ToHexString(bytes),

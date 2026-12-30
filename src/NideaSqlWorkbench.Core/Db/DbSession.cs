@@ -34,6 +34,11 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
     public bool IsOpen => _connection?.State == ConnectionState.Open;
     public bool IsBusy => _gate.CurrentCount == 0;
     public bool IsMariaDb => Info.IsMariaDb;
+    /// <summary>A transaction is open here, as of the last script (MariaDB only: MySQL doesn't say).</summary>
+    public bool InTransaction => _inTransaction && IsOpen;
+    /// <summary>What the connection is encrypted with ("TLSv1.3 TLS_AES_256_GCM_SHA384"), or "" if it isn't.</summary>
+    public string Encryption { get; private set; } = "";
+    private int _waitTimeout = 28800;   // seconds the server lets this session sit idle
     /// <summary>The session's sql_mode has NO_BACKSLASH_ESCAPES (as of connecting or the last script): '\' is then an ordinary character in strings.</summary>
     public bool NoBackslashEscapes { get; private set; }
 
@@ -54,7 +59,45 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         if (_profile.SqlMode.Length > 0)
             await ExecuteNonQueryRawAsync($"SET SESSION sql_mode = '{_profile.SqlMode.Replace("'", "''")}'", ct);
         foreach (var sql in SessionSetup) await ExecuteNonQueryRawAsync(sql, ct);
+        await ReadConnectionInfoAsync(ct);
         await RefreshSchemaAsync(ct);
+        _lastUsed = Environment.TickCount64;
+    }
+
+    private async Task ReadConnectionInfoAsync(CancellationToken ct)
+    {
+        Encryption = "";
+        try
+        {
+            string version = "", cipher = "";
+            await using (var cmd = new MySqlCommand("SHOW SESSION STATUS WHERE Variable_name IN ('Ssl_cipher', 'Ssl_version')", Conn))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct))
+                    if (r.GetString(0).Equals("Ssl_cipher", StringComparison.OrdinalIgnoreCase)) cipher = r.GetString(1);
+                    else version = r.GetString(1);
+            if (cipher.Length > 0) Encryption = $"{version} {cipher}".Trim();
+            await using var wait = new MySqlCommand("SELECT @@SESSION.wait_timeout", Conn);
+            _waitTimeout = Convert.ToInt32(await wait.ExecuteScalarAsync(ct));
+        }
+        catch (MySqlException) { }   // a proxy that doesn't answer these
+    }
+
+    /// <summary>
+    /// Pings a connection that has sat idle for <paramref name="seconds"/> (sooner if the server would drop it), so a
+    /// firewall or wait_timeout doesn't take an open transaction with it. Does nothing while it's busy or gone.
+    /// </summary>
+    public async Task KeepAliveAsync(int seconds)
+    {
+        var idle = (Environment.TickCount64 - _lastUsed) / 1000;
+        if (!IsOpen || idle < Math.Min(seconds, Math.Max(5, _waitTimeout / 2))) return;
+        try
+        {
+            if (!await _gate.WaitAsync(0)) return;
+            // a dead connection is left as it is: the next statement finds out, reconnects and says what was lost
+            try { if (_connection is { State: ConnectionState.Open } c && await c.PingAsync()) _lastUsed = Environment.TickCount64; }
+            finally { _gate.Release(); }
+        }
+        catch (Exception e) when (e is ObjectDisposedException or MySqlException or InvalidOperationException or IOException or System.Net.Sockets.SocketException) { }   // closed meanwhile
     }
 
     private MySqlConnection Conn => _connection ?? throw new InvalidOperationException("Not connected.");
@@ -193,7 +236,11 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
             for (var i = 0; i < statements.Count; i++)
             {
                 if (ct.IsCancellationRequested) break;   // Stop pressed between statements: KILL QUERY found nothing to kill
+                var before = CollectStats ? await StatusAsync() : null;
+                var noise = CollectStats ? await StatusAsync() : null;
                 var results = await ExecuteOneAsync(statements[i], i, rowLimit, ct);
+                if (before is not null && noise is not null && await StatusAsync() is { } after)
+                    results[^1].Stats = [.. after.Select(s => (s.Key, s.Value - 2 * noise.GetValueOrDefault(s.Key) + before.GetValueOrDefault(s.Key))).Where(s => s.Item2 > 0)];
                 if (results.All(r => r.Error is null))
                 {
                     var autoCommitOff = SessionSetup.Contains("SET autocommit = 0");
@@ -212,6 +259,28 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
             _lastUsed = Environment.TickCount64;
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Count what the server does for each statement (SHOW SESSION STATUS before and after). Off by default: those
+    /// queries in between change what ROW_COUNT() and FOUND_ROWS() give the user's next statement.
+    /// </summary>
+    public bool CollectStats { get; set; }
+
+    /// <summary>The counters that say how a query ran; the reads of SHOW STATUS itself are measured and taken off.</summary>
+    private async Task<Dictionary<string, long>?> StatusAsync()
+    {
+        if (!IsOpen) return null;
+        try
+        {
+            await using var cmd = new MySqlCommand("SHOW SESSION STATUS WHERE Variable_name REGEXP '^(Handler_|Created_tmp|Select_|Sort_|Table_locks|Rows_|Bytes_|Opened_tables)'", Conn);
+            await using var r = await cmd.ExecuteReaderAsync(CancellationToken.None);
+            var d = new Dictionary<string, long>();
+            while (await r.ReadAsync(CancellationToken.None))
+                if (long.TryParse(r.GetString(1), out var v)) d[r.GetString(0)] = v;
+            return d;
+        }
+        catch (Exception e) when (e is MySqlException or InvalidOperationException or IOException or System.Net.Sockets.SocketException) { return null; }
     }
 
     private async Task<List<QueryResult>> ExecuteOneAsync(SqlStatement statement, int index, int rowLimit, CancellationToken ct)
@@ -349,13 +418,21 @@ public sealed class DbSession(ConnectionProfile profile, string? password, strin
         return key;
     }
 
+    /// <summary>A DATE without the midnight the driver adds (as text if it's no real date, like 2026-00-00).</summary>
+    public static object PlainDate(MySqlDataReader reader, int c, object value) => value switch
+    {
+        MySqlDateTime md when reader.GetDataTypeName(c) == "DATE" => md.IsValidDateTime ? DateOnly.FromDateTime(md.GetDateTime()) : $"{md.Year:0000}-{md.Month:00}-{md.Day:00}",
+        DateTime d when reader.GetDataTypeName(c) == "DATE" => DateOnly.FromDateTime(d),
+        _ => value,
+    };
+
     /// <summary>A cell as the grid shows it; values the driver can't map (odd dates...) as their text.</summary>
-    internal static object? ReadValue(MySqlDataReader reader, int c)
+    public static object? ReadValue(MySqlDataReader reader, int c)
     {
         try
         {
             if (reader.IsDBNull(c)) return null;
-            return reader.GetFieldType(c) == typeof(decimal) ? ReadDecimal(reader, c) : reader.GetValue(c);
+            return reader.GetFieldType(c) == typeof(decimal) ? ReadDecimal(reader, c) : PlainDate(reader, c, reader.GetValue(c));
         }
         catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException) { return reader.GetString(c); }
     }

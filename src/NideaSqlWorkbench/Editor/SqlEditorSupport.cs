@@ -5,8 +5,11 @@ using Avalonia.Media;
 using AvaloniaEdit;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Folding;
 using AvaloniaEdit.Search;
 using NideaSqlWorkbench.Core.Completion;
+using NideaSqlWorkbench.Core.Db;
+using NideaSqlWorkbench.Core.Sql;
 
 namespace NideaSqlWorkbench.Editor;
 
@@ -27,6 +30,10 @@ public sealed class SqlEditorSupport
     private SqlColorizer? _colorizer;
     private CompletionWindow? _completion;
     private CancellationTokenSource? _completionCts;
+    private readonly Avalonia.Threading.DispatcherTimer _idle = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private CancellationTokenSource? _checkCts;
+    private FoldingManager? _folding;
+    private readonly Dictionary<string, SyntaxError?> _checked = [];
 
     public SqlEditorSupport(TextEditor editor, Func<CompletionEngine?> engine, Func<string?> schema, Func<bool> autoComplete)
     {
@@ -59,11 +66,120 @@ public sealed class SqlEditorSupport
             editor.DetachedFromVisualTree += (_, _) => st.PropertyChanged -= OnSettingChanged;
         }
         editor.ContextMenu = BuildContextMenu();
+        _idle.Tick += (_, _) =>
+        {
+            _idle.Stop();
+            _ = LookAsync();
+        };
+        editor.AttachedToVisualTree += (_, _) => LookSoon();
+        editor.DetachedFromVisualTree += (_, _) =>
+        {
+            _idle.Stop();
+            _checkCts?.Cancel();
+        };
+        editor.TextChanged += (_, _) => LookSoon();
+    }
+
+    // ---------------------------------------------------------------- folding and syntax, once typing pauses
+
+    /// <summary>Checks statements against the server's grammar; null while not connected. Set by views that want it.</summary>
+    public Func<SyntaxChecker?>? Syntax { get; set; }
+
+    /// <summary>The text is one statement whatever ';' it has (a routine's or trigger's DDL), not a script.</summary>
+    public bool OneStatement { get; init; }
+
+    /// <summary>How the session reads '\\' in strings (see <see cref="SqlScript"/>).</summary>
+    public Func<bool> BackslashEscapes { get; init; } = () => true;
+
+    private const int MaxFoldedText = 2_000_000;
+    private const int MaxChecksAtOnce = 40;
+
+    private void LookSoon()
+    {
+        _idle.Stop();
+        _idle.Start();
+    }
+
+    private async Task LookAsync()
+    {
+        _checkCts?.Cancel();
+        var cts = _checkCts = new CancellationTokenSource();
+        var doc = _editor.Document;
+        if (doc is null || doc.TextLength > MaxFoldedText) return;
+        var version = doc.Version;
+        var text = doc.Text;
+        var backslash = BackslashEscapes();
+        bool Current() => !cts.IsCancellationRequested && ReferenceEquals(doc, _editor.Document) && version.CompareAge(doc.Version) == 0;
+        try
+        {
+            if (_folding is { } folding && _settings?.CodeFolding != false)
+            {
+                var regions = await Task.Run(() => OneStatement ? SqlFolding.Find("DELIMITER \u0001\n" + text + "\u0001") : SqlFolding.Find(text, backslash), cts.Token);
+                if (!Current() || folding != _folding) return;
+                var shift = OneStatement ? 12 : 0;
+                folding.UpdateFoldings(regions.Where(r => r.Start >= shift && r.End - shift <= text.Length)
+                    .Select(r => new NewFolding(r.Start - shift, r.End - shift) { Name = r.Title }), -1);
+            }
+            await CheckSyntaxAsync(text, backslash, Current, cts.Token);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task CheckSyntaxAsync(string text, bool backslash, Func<bool> current, CancellationToken ct)
+    {
+        if (SyntaxErrors is not { } markers) return;
+        if (Syntax?.Invoke() is not { } checker || _settings?.SyntaxCheck == false)
+        {
+            markers.Clear();
+            return;
+        }
+        var statements = OneStatement ? [new SqlStatement(text, 0, text.Length, 1)] : await Task.Run(() => SqlScript.Split(text, backslash), ct);
+        // those nearest the caret first: a long script is checked as it's worked through, not all at once
+        var caret = _editor.CaretOffset;
+        var near = statements.Where(s => s.Text.Trim().Length > 0).OrderBy(s => caret < s.Start ? s.Start - caret : Math.Max(0, caret - s.End)).Take(MaxChecksAtOnce).ToList();
+        if (_checked.Count > 500) _checked.Clear();
+        foreach (var s in near)
+        {
+            if (_checked.ContainsKey(s.Text)) continue;
+            var error = await Task.Run(() => checker.CheckAsync(s.Text, ct), ct);
+            if (!current()) return;
+            _checked[s.Text] = error;
+        }
+        if (!current()) return;
+        markers.Clear();
+        foreach (var s in near)
+            if (_checked.GetValueOrDefault(s.Text) is { } e) markers.Add(s.Start + e.Start, e.Length, e.Message);
+    }
+
+    /// <summary>Folds everything away, or opens it all.</summary>
+    public void FoldAll(bool folded)
+    {
+        foreach (var f in _folding?.AllFoldings ?? []) f.IsFolded = folded;
+    }
+
+    private void InstallFolding()
+    {
+        if (_folding is not null) FoldingManager.Uninstall(_folding);
+        _folding = _settings?.CodeFolding == false ? null : FoldingManager.Install(_editor.TextArea);
+        ApplyFoldingColours();
+    }
+
+    private void ApplyFoldingColours()
+    {
+        if (_editor.TextArea.LeftMargins.OfType<FoldingMargin>().FirstOrDefault() is not { } margin) return;
+        IBrush? B(string key) => _editor.TryFindResource(key, _editor.ActualThemeVariant, out var v) ? v as IBrush : null;
+        margin.FoldingMarkerBrush = B("EditorLineNumberBrush") ?? Brushes.Gray;
+        margin.FoldingMarkerBackgroundBrush = B("EditorBackgroundBrush") ?? Brushes.Transparent;
+        margin.SelectedFoldingMarkerBrush = B("AppAccentBrush") ?? Brushes.Gray;
+        margin.SelectedFoldingMarkerBackgroundBrush = margin.FoldingMarkerBackgroundBrush;
+        FoldingElementGenerator.TextBrush = B("EditorLineNumberBrush") ?? Brushes.Gray;
     }
 
     private void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(Services.AppSettings.BoldKeywords)) ApplyBoldKeywords();
+        else if (e.PropertyName == nameof(Services.AppSettings.CodeFolding)) { InstallFolding(); LookSoon(); }
+        else if (e.PropertyName == nameof(Services.AppSettings.SyntaxCheck)) LookSoon();
     }
 
     private void ApplyBoldKeywords()
@@ -116,6 +232,8 @@ public sealed class SqlEditorSupport
                 Item("Select All", "Ctrl+A", () => _editor.SelectAll()),
                 Item("Find / Replace…", "Ctrl+F", OpenSearch),
                 Item("Comment / Uncomment Lines   (Ctrl+/)", null, ToggleComment),
+                Item("Fold All", null, () => FoldAll(true)),
+                Item("Unfold All", null, () => FoldAll(false)),
             };
             if (ExtraMenuItems?.Invoke() is { } extra && extra.Any())
             {
@@ -135,7 +253,10 @@ public sealed class SqlEditorSupport
     }
 
     public SearchPanel Search { get; }
+    /// <summary>Where statements that were run failed.</summary>
     public ErrorMarkerRenderer? Errors { get; private set; }
+    /// <summary>Where the text isn't valid SQL (checked while typing).</summary>
+    public ErrorMarkerRenderer? SyntaxErrors { get; private set; }
 
     /// <summary>Shows a document (colouring and error markers belong to it).</summary>
     public void Attach(TextDocument document)
@@ -148,6 +269,11 @@ public sealed class SqlEditorSupport
         if (Errors is not null) view.BackgroundRenderers.Remove(Errors);
         Errors = new ErrorMarkerRenderer(view, document);
         view.BackgroundRenderers.Add(Errors);
+        if (SyntaxErrors is not null) view.BackgroundRenderers.Remove(SyntaxErrors);
+        SyntaxErrors = new ErrorMarkerRenderer(view, document);
+        view.BackgroundRenderers.Add(SyntaxErrors);
+        InstallFolding();
+        LookSoon();
         ApplyTheme();
     }
 
@@ -157,7 +283,11 @@ public sealed class SqlEditorSupport
         var theme = _editor.ActualThemeVariant;
         _colorizer.SetPalette(key => _editor.TryFindResource(key, theme, out var v) && v is Color c ? c : null);
         if (Errors is not null && _editor.TryFindResource("SqlErrorColor", theme, out var ec) && ec is Color err)
+        {
             Errors.Brush = new SolidColorBrush(err);
+            SyntaxErrors?.Brush = Errors.Brush;
+        }
+        ApplyFoldingColours();
         if (_editor.TryFindResource("EditorSelectionBrush", theme, out var sel) && sel is IBrush sb)
             _editor.TextArea.SelectionBrush = sb;
         if (_editor.TryFindResource("EditorCurrentLineBrush", theme, out var cl) && cl is IBrush clb)
@@ -176,7 +306,7 @@ public sealed class SqlEditorSupport
         if (Errors is null) return;
         var view = _editor.TextArea.TextView;
         var pos = view.GetPosition(e.GetPosition(view) + view.ScrollOffset);
-        var message = pos is { } p ? Errors.MessageAt(_editor.Document.GetOffset(p.Location)) : null;
+        var message = pos is { } p ? Errors.MessageAt(_editor.Document.GetOffset(p.Location)) ?? SyntaxErrors?.MessageAt(_editor.Document.GetOffset(p.Location)) : null;
         ToolTip.SetTip(view, message);
         ToolTip.SetIsOpen(view, message is not null);
     }

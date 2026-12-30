@@ -38,6 +38,10 @@
     </Style>
     <Style Selector="ToggleButton.tool:checked /template/ ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AppSelectionForegroundBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.tool:checked PathIcon">
+        <Setter Property="Foreground" Value="{DynamicResource AppSelectionForegroundBrush}" />
     </Style>
     <Style Selector="Button.tool:disabled /template/ ContentPresenter, ToggleButton.tool:disabled /template/ ContentPresenter">
         <Setter Property="Background" Value="Transparent" />

@@ -7,6 +7,12 @@
         <AssemblyName>NideaSqlWorkbench</AssemblyName>
         <RootNamespace>NideaSqlWorkbench</RootNamespace>
     </PropertyGroup>
+    <!--  The licences go with every download.  -->
+    <ItemGroup>
+        <Content Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" Link="%(Filename)%(Extension)" />
+        <Content Include="../../licenses/*" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" Link="licenses/%(Filename)%(Extension)" />
+        <Content Include="../AvaloniaEdit/LICENSE" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" Link="licenses/AvaloniaEdit-LICENSE.txt" />
+    </ItemGroup>
     <ItemGroup>
         <AvaloniaResource Include="Assets\**" />
     </ItemGroup>

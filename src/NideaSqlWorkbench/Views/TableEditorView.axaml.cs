@@ -16,7 +16,7 @@ public partial class TableEditorView : UserControl
     public TableEditorView()
     {
         InitializeComponent();
-        _triggerSupport = new SqlEditorSupport(TriggerEditor, () => _vm?.Completion, () => _vm?.Schema, () => _vm?.AutoCompletion ?? false);
+        _triggerSupport = new SqlEditorSupport(TriggerEditor, () => _vm?.Completion, () => _vm?.Schema, () => _vm?.AutoCompletion ?? false) { OneStatement = true };
         _triggerSupport.ExtraMenuItems = () => _vm is not { } vm ? [] :
         [
             new MenuItem { Header = "Beautify / Reformat", InputGesture = new KeyGesture(Key.B, KeyModifiers.Control), Command = vm.BeautifyTriggerCommand },

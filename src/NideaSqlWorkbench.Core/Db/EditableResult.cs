@@ -12,6 +12,8 @@ public sealed class EditRow(object?[] original, bool inserted)
     public bool[] Modified { get; internal set; } = new bool[original.Length];
     public bool Inserted { get; internal set; } = inserted;
     public bool Deleted { get; internal set; }
+    /// <summary>Its key was saved as an expression (\func UUID()), so which row it is on the server isn't known until the query is run again.</summary>
+    public bool KeyUnknown { get; internal set; }
     public bool IsModified => !Inserted && !Deleted && Modified.Any(m => m);
     public bool IsChanged => Inserted || Deleted || IsModified;
 }
@@ -122,10 +124,28 @@ public sealed class EditableResult
 
     public event Action? Changed;
 
+    private const string KeyUnknownError = "This row's key was made by the server when it was saved: run the query again to edit it.";
+
     /// <summary>Sets a cell from the text typed (null = NULL), turned into the column's type. False (with why) if it doesn't fit.</summary>
-    public bool TrySetText(EditRow row, int column, string? text, out string? error)
+    /// <param name="expressions">"\func NOW()" is an SQL expression (typed by the user; not in pasted or loaded text). "\\func " is that text itself.</param>
+    public bool TrySetText(EditRow row, int column, string? text, out string? error, bool expressions = false)
     {
         error = null;
+        if (row.KeyUnknown)
+        {
+            error = KeyUnknownError;
+            return false;
+        }
+        if (expressions && text is not null)
+        {
+            if (SqlExpression.TryParse(text, out var expression, out error))
+            {
+                SetValue(row, column, expression);
+                return true;
+            }
+            if (error is not null) return false;
+            if (text.StartsWith('\\' + SqlExpression.Prefix, StringComparison.OrdinalIgnoreCase)) text = text[1..];
+        }
         if (text is null)
         {
             SetValue(row, column, null);
@@ -138,7 +158,7 @@ public sealed class EditableResult
 
     public void SetValue(EditRow row, int column, object? value)
     {
-        if (!CanEdit || row.Deleted) return;
+        if (!CanEdit || row.Deleted || row.KeyUnknown) return;
         // the same table column shown twice (SELECT id, name, name ...) changes together
         for (var c = 0; c < Columns.Count; c++)
         {
@@ -206,6 +226,7 @@ public sealed class EditableResult
     private static string? Normalize(object? v)
     {
         if (v is null or string) return (string?)v;   // text as it is: its own quotes count
+        if (v is SqlExpression e) return "\0" + e.Text;   // never the same as that text
         var s = SqlQuote.Literal(v);
         return s.Length >= 2 && s[0] == '\'' ? s[1..^1] : s;
     }
@@ -221,7 +242,7 @@ public sealed class EditableResult
 
     public void Delete(EditRow row)
     {
-        if (!CanEdit) return;
+        if (!CanEdit || row.KeyUnknown) return;
         if (row.Inserted) Rows.Remove(row);
         else row.Deleted = true;
         Changed?.Invoke();
@@ -300,6 +321,8 @@ public sealed class EditableResult
             }
             r.Original = (object?[])r.Current.Clone();
             Array.Clear(r.Modified);
+            // the same expression in a WHERE would give another value, and could find another row
+            r.KeyUnknown = KeyColumns.Any(k => r.Current[k] is SqlExpression);
         }
         Changed?.Invoke();
     }
@@ -316,7 +339,7 @@ public sealed class EditableResult
         var changed = false;
         foreach (var r in rows)
         {
-            if (r.Inserted || r.Deleted || r.IsModified || !Rows.Contains(r) || KeyColumns.Any(k => r.Current[k] is null)) continue;
+            if (r.Inserted || r.Deleted || r.IsModified || r.KeyUnknown || !Rows.Contains(r) || KeyColumns.Any(k => r.Current[k] is null)) continue;
             await using var cmd = new MySqlCommand(select + KeyCondition(r.Current) + " LIMIT 1", connection);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) continue;

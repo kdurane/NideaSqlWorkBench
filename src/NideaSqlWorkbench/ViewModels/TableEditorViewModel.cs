@@ -364,12 +364,31 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         if (table is null)
         {
             Columns.Add(new ColumnRow { Name = "id", Type = "int(11)", PrimaryKey = true, NotNull = true, AutoIncrement = true });
+            _untouched = GenerateSql();
             _ = LoadListsAsync();
         }
         else _ = LoadAsync(table);
     }
 
     public override ServerConnection Connection => _connection;
+
+    /// <summary>What a new table's script was before anything was typed ("" for an existing one: no changes, no script).</summary>
+    private readonly string _untouched = "";
+
+    private bool HasChanges()
+    {
+        if (_original is null && _untouched.Length == 0) return false;   // an existing table that hasn't loaded
+        try { return GenerateSql() != _untouched || TriggerOps().Count > 0; }
+        catch (Exception) { return true; }   // half-typed: something was changed
+    }
+
+    public override async Task<bool> ConfirmCloseAsync()
+    {
+        var name = TableName.Trim();
+        if (IsBusy) return await _shell.Dialogs.ConfirmAsync("Still running", $"Changes to {name} are being applied. Close anyway? The server finishes the statement it's running; any after it aren't run.", "Close");
+        return !HasChanges() || await _shell.Dialogs.ConfirmAsync("Unapplied changes", $"{name} has changes that haven't been applied. Close and lose them?", "Close");
+    }
+
     public string Schema { get; }
     public bool IsNew => _original is null;
     public bool IsFor(string schema, string table) => Schema == schema && _original?.Name == table;
@@ -396,6 +415,18 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     public ObservableCollection<IndexColumnEntry> IndexColumns { get; } = [];
     /// <summary>IGNORED indexes (the Visible box): MariaDB 10.6 and later.</summary>
     public bool SupportsIgnoredIndexes => _connection.Info.IgnoredIndexes;
+    /// <summary>How the ALTER runs (empty: the server picks the cheapest way it can). Asked for one it can't use, the server refuses.</summary>
+    public IReadOnlyList<string> Algorithms => field ??= _connection.IsMariaDb ? ["", "INSTANT", "NOCOPY", "INPLACE", "COPY"] : ["", "INSTANT", "INPLACE", "COPY"];
+    public static string[] Locks { get; } = ["", "NONE", "SHARED", "EXCLUSIVE"];
+
+    [ObservableProperty]
+    public partial string Algorithm { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string LockType { get; set; } = "";
+
+    public PartitionEditorViewModel Partitioning { get; } = new();
+
     public static string[] FkActions { get; } = ["RESTRICT", "CASCADE", "SET NULL", "NO ACTION", "SET DEFAULT"];
     public static string[] CommonTypes { get; } =
     [
@@ -509,7 +540,8 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         var s = await _connection.Schemas.GetSchemaAsync(Schema);
         if (s.FindTable(table) is not { } t) { Error = $"Table {table} not found."; return null; }
         var def = TableDef.From(t, await _connection.Schemas.GetIndexesAsync(Schema, table), await _connection.Schemas.GetForeignKeysAsync(Schema, table),
-            await _connection.Schemas.GetColumnChecksAsync(Schema, table));
+            await _connection.Schemas.GetColumnChecksAsync(Schema, table),
+            PartitionScheme.ClauseOf(await _connection.Schemas.GetCreateStatementAsync(Schema, table, "TABLE")));
         Show(def);
         return s;
     }
@@ -529,6 +561,7 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
         Checksum = def.Checksum;
         PackKeys = def.PackKeys;
         DelayKeyWrite = def.DelayKeyWrite;
+        Partitioning.Load(def.Partitioning);
         var selectedIndex = SelectedIndex?.Name;
         _showing = true;
         _uniqueTicked.Clear();
@@ -672,13 +705,14 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
             Checksum = Checksum,
             PackKeys = PackKeys ?? "",
             DelayKeyWrite = DelayKeyWrite,
+            Partitioning = Partitioning.Clause,
             Columns = [.. cols.Select(c => c.ToDef())],
             Indexes = indexes,
             ForeignKeys = [.. ForeignKeys.Select(f => f.ToDef(Schema)).Where(f => f.Name.Length > 0 && f.Columns.Count > 0)],
         };
     }
 
-    public string GenerateSql() => _original is null ? DdlGenerator.CreateTable(Build()) : DdlGenerator.AlterTable(_original, Build());
+    public string GenerateSql() => _original is null ? DdlGenerator.CreateTable(Build()) : DdlGenerator.AlterTable(_original, Build(), Algorithm ?? "", LockType ?? "");
 
     /// <summary>Everything Apply runs, as one script to review: the table's statement, then the trigger changes.</summary>
     private string Script(string tableSql, List<TriggerOp> ops)
@@ -921,43 +955,112 @@ public sealed partial class TableEditorViewModel : WorkbenchDocument
     }
 
     /// <summary>
-    /// Runs the table's statements. An ALTER can take three (drop foreign keys, the changes, a rename), and DDL can't be
-    /// rolled back: if a later one fails, dropped keys are put back, and the error says what did and didn't change.
+    /// Runs the table's statements. An ALTER can take several (drop foreign keys, the changes, partitioning, a rename),
+    /// and DDL can't be rolled back: if a later one fails, dropped keys are put back, what's shown is brought into step
+    /// with the table as it now is, and the error says what did and didn't change.
     /// </summary>
     private async Task RunTableSqlAsync(string sql)
     {
-        var old = _original;
-        var dropped = old is null ? [] : DdlGenerator.DroppedForeignKeys(old, Build());
-        var ran = 0;
+        if (_original is not { } old)
+        {
+            foreach (var st in SqlScript.Split(sql)) await _connection.Meta.ExecuteAsync(st.Text);
+            return;
+        }
+        var now = Build();
+        var steps = DdlGenerator.AlterSteps(old, now, Algorithm ?? "", LockType ?? "");
+        if (string.Join(";\n", steps.Select(s => s.Sql)) != sql) throw new InvalidOperationException("The table was edited while the script was up for review. Nothing was run: apply again.");
+        var ran = new List<AlterKind>();
         try
         {
-            foreach (var st in SqlScript.Split(sql))
+            foreach (var step in steps)
             {
-                await _connection.Meta.ExecuteAsync(st.Text);
-                ran++;
+                await _connection.Meta.ExecuteAsync(step.Sql);
+                ran.Add(step.Kind);
             }
         }
-        catch (Exception e) when (ran > 0 && old is not null)
+        catch (Exception e) when (ran.Count > 0)
         {
-            if (ran > 1 || dropped.Count == 0)
+            var failed = steps[ran.Count].Kind;
+            var left = failed switch { AlterKind.Rename => $"renaming it to {now.Name}", AlterKind.Partitioning => "the partitioning", _ => "the other changes" };
+            if (ran.Contains(AlterKind.Changes) || !steps.Any(s => s.Kind == AlterKind.Changes))
             {
-                // only the rename is left: show the table as it is now, keeping the name asked for
-                var wanted = TableName;
+                // the changes are in: show the table as it is now, keeping what's still to do
+                var (wanted, clause) = (TableName, Partitioning.Clause);
                 await LoadTableAsync(old.Name);
                 TableName = wanted;
-                throw new InvalidOperationException($"{e.Message}\nThe other changes to {old.Name} were applied; only renaming it to {wanted.Trim()} failed.", e);
+                if (failed == AlterKind.Partitioning) Partitioning.Edit(clause);
+                throw new InvalidOperationException($"{e.Message}\nThe changes before it to {old.Name} were applied; {left} failed.", e);
             }
+            // the changes failed after foreign keys, partitioning or both had gone
+            var after = ran.Contains(AlterKind.Partitioning) ? old with { Partitioning = "" } : old;
+            var gone = ran.Contains(AlterKind.Partitioning) ? $"\nThe partitioning of {old.Name} WAS REMOVED (the rows are all still there). " : "\n";
+            _original = after;
+            var dropped = ran.Contains(AlterKind.DropForeignKeys) ? DdlGenerator.DroppedForeignKeys(old, now) : [];
+            if (dropped.Count == 0) throw new InvalidOperationException($"{e.Message}{gone}Nothing else was changed.", e);
             var names = string.Join(", ", dropped.Select(f => f.Name));
             var restore = DdlGenerator.AddForeignKeys(old, dropped);
             try { await _connection.Meta.ExecuteAsync(restore); }
             catch (Exception again)
             {
-                _original = old with { ForeignKeys = [.. old.ForeignKeys.Except(dropped)] };   // so the next Apply doesn't drop them again
-                throw new InvalidOperationException($"{e.Message}\nFOREIGN KEY {names} WAS DROPPED first and couldn't be put back ({again.Message}). " +
+                _original = after with { ForeignKeys = [.. old.ForeignKeys.Except(dropped)] };   // so the next Apply doesn't drop them again
+                throw new InvalidOperationException($"{e.Message}{gone}FOREIGN KEY {names} WAS DROPPED first and couldn't be put back ({again.Message}). " +
                     $"Nothing else was changed. To put it back:\n{restore};", e);
             }
-            throw new InvalidOperationException($"{e.Message}\nNothing was changed: foreign key {names}, dropped first, was put back.", e);
+            throw new InvalidOperationException(gone == "\n"
+                ? $"{e.Message}\nNothing was changed: foreign key {names}, dropped first, was put back."
+                : $"{e.Message}{gone}Foreign key {names}, dropped first, was put back; nothing else was changed.", e);
         }
+    }
+
+    /// <summary>Drops a partition and the rows in it: the only way here that partitioning loses data, so it's done on its own.</summary>
+    [RelayCommand]
+    private Task DropPartition() => PartitionRowsAsync("DROP", "Drop Partition", "deletes the partition and every row in it");
+
+    [RelayCommand]
+    private Task TruncatePartition() => PartitionRowsAsync("TRUNCATE", "Empty Partition", "deletes every row in the partition; the partition stays");
+
+    private async Task PartitionRowsAsync(string verb, string title, string what)
+    {
+        if (IsBusy || _original is not { } table) return;
+        if (Partitioning.Selected is not { } row || !Partitioning.IsOnServer(row))
+        {
+            await _shell.Dialogs.ShowInfoAsync(title, "Select a partition that's on the server first.");
+            return;
+        }
+        if (HasChanges())
+        {
+            await _shell.Dialogs.ShowInfoAsync(title, "This table has changes that haven't been applied. Apply or revert them first: this is done straight away, on its own.");
+            return;
+        }
+        var name = row.Name.Trim();
+        IsBusy = true;
+        try
+        {
+            var rows = await _connection.Meta.ScalarAsync("SELECT SUM(TABLE_ROWS) FROM information_schema.PARTITIONS WHERE TABLE_SCHEMA = " +
+                $"{SqlQuote.String(Schema)} AND TABLE_NAME = {SqlQuote.String(table.Name)} AND PARTITION_NAME = {SqlQuote.String(name)}");
+            var sql = $"ALTER TABLE {SqlQuote.Qualified(Schema, table.Name)} {verb} PARTITION {SqlQuote.Identifier(name)}";
+            if (!await _shell.Dialogs.ConfirmAsync(title,
+                    $"This {what} (about {Convert.ToInt64(rows ?? 0):N0}). It can't be undone.\n\nServer: {_connection.Where}\nTable: {Schema}.{table.Name}\nPartition: {name}", title, sql + ";"))
+                return;
+            var entry = _shell.Output.Add(_connection.Name, sql, "Running…", OutputStatus.Running);
+            try
+            {
+                await _connection.Meta.ExecuteAsync(sql);
+                entry.Status = OutputStatus.Ok;
+                entry.Message = "OK";
+                _shell.History.Add(_connection.Name, sql);
+            }
+            catch (Exception e)
+            {
+                entry.Status = OutputStatus.Error;
+                entry.Message = e.Message;
+                throw;
+            }
+            await LoadTableAsync(table.Name);
+            Status = verb == "DROP" ? $"Dropped partition {name}." : $"Emptied partition {name}.";
+        }
+        catch (Exception e) { Error = e.Message; }
+        finally { IsBusy = false; }
     }
 
     /// <summary>

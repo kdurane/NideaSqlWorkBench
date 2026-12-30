@@ -154,6 +154,21 @@ public sealed class ConnectionManager(ConnectionStore store, ISecretStore secret
 
     public Task ForgetSshSecretAsync(ConnectionProfile p) => Secrets.RemoveAsync(SecretStores.AppService, SshTunnel.SecretKey(p));
 
+    /// <summary>The profile's SSH login, to run commands on the server's computer with. Null if the user cancels.</summary>
+    public async Task<Core.Server.IShell?> OpenShellAsync(ConnectionProfile profile, CancellationToken ct)
+    {
+        var secret = await GetSshSecretAsync(profile);
+        var prompts = new SshPrompts(Dialogs);
+        string? used = null;
+        try
+        {
+            var shell = await Task.Run(() => SshTunnel.OpenShellAsync(profile, secret, prompts, s => used = s, ct), ct);
+            if (used is not null && prompts.Save) await SaveSshSecretAsync(profile, used);
+            return shell;
+        }
+        catch (SshCancelledException) { return null; }
+    }
+
     /// <summary>
     /// The profile's SSH tunnel (null without SSH), logging in with its key or the saved (else asked) password. Runs off
     /// the UI thread: SSH.NET asks about host keys on its own thread and waits for the answer.

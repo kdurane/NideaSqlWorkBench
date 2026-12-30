@@ -1,0 +1,24 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.ServiceControlView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:ServiceControlViewModel"
+    Background="{DynamicResource AppPanelBackgroundBrush}">
+    <DockPanel Margin="16,12">
+        <StackPanel Margin="0,0,0,10" DockPanel.Dock="Top" Spacing="8">
+            <TextBlock Classes="title" Text="Startup / Shutdown" />
+            <TextBlock Classes="muted" Text="Starts and stops the server on its own computer: with systemctl, or with the commands in the connection's SSH tab." TextWrapping="Wrap" />
+            <TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding State}" TextWrapping="Wrap" />
+            <StackPanel IsEnabled="{Binding IsIdle}" Orientation="Horizontal" Spacing="8">
+                <Button Classes="dialog" Command="{Binding StartCommand}" Content="Start Server…" IsEnabled="{Binding CanControl}" />
+                <Button Classes="dialog" Command="{Binding StopServerCommand}" Content="Stop Server…" IsEnabled="{Binding CanControl}" />
+                <Button Classes="dialog" Command="{Binding RestartCommand}" Content="Restart Server…" IsEnabled="{Binding CanControl}" />
+                <Button Classes="dialog" Command="{Binding RefreshCommand}" Content="Refresh" />
+                <TextBlock VerticalAlignment="Center" Classes="muted" Text="{Binding Status}" />
+            </StackPanel>
+            <SelectableTextBlock Foreground="{DynamicResource AppErrorBrush}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding Error}" TextWrapping="Wrap" />
+        </StackPanel>
+        <TextBox AcceptsReturn="True" FontFamily="{DynamicResource EditorFontFamily}" FontSize="{DynamicResource OutputFontSize}" IsReadOnly="True" Text="{Binding Details}" VerticalContentAlignment="Top" />
+    </DockPanel>
+</UserControl>

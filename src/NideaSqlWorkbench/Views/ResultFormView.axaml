@@ -1,0 +1,57 @@
+<UserControl
+    x:Class="NideaSqlWorkbench.Views.ResultFormView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NideaSqlWorkbench.ViewModels"
+    x:DataType="vm:ResultFormViewModel"
+    Background="{DynamicResource GridBackgroundBrush}">
+    <DockPanel>
+        <Border Classes="toolbar" DockPanel.Dock="Top">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="tool" Command="{Binding FirstCommand}" Content="⏮" ToolTip.Tip="First record" />
+                <Button Classes="tool" Command="{Binding PreviousCommand}" Content="◀" ToolTip.Tip="Previous record (Ctrl+PageUp)" />
+                <TextBlock Margin="8,0" VerticalAlignment="Center" Text="{Binding Position}" />
+                <Button Classes="tool" Command="{Binding NextCommand}" Content="▶" ToolTip.Tip="Next record (Ctrl+PageDown)" />
+                <Button Classes="tool" Command="{Binding LastCommand}" Content="⏭" ToolTip.Tip="Last record" />
+            </StackPanel>
+        </Border>
+        <ScrollViewer>
+            <ItemsControl Margin="12,8" ItemsSource="{Binding Fields}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FormField">
+                        <Grid Margin="0,2" ColumnDefinitions="200,*,Auto">
+                            <TextBlock
+                                Margin="0,4,12,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                FontFamily="{DynamicResource GridFontFamily}"
+                                FontSize="{DynamicResource GridFontSize}"
+                                Text="{Binding Name}"
+                                TextTrimming="CharacterEllipsis"
+                                ToolTip.Tip="{Binding Detail}" />
+                            <TextBox
+                                Grid.Column="1"
+                                MaxHeight="220"
+                                AcceptsReturn="{Binding IsLong}"
+                                FontFamily="{DynamicResource GridFontFamily}"
+                                FontSize="{DynamicResource GridFontSize}"
+                                IsReadOnly="{Binding IsReadOnly}"
+                                PlaceholderText="{Binding Placeholder}"
+                                Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
+                                TextWrapping="Wrap" />
+                            <Button
+                                Grid.Column="2"
+                                Margin="4,0,0,0"
+                                VerticalAlignment="Top"
+                                Classes="tool"
+                                Command="{Binding SetNullCommand}"
+                                Content="NULL"
+                                IsEnabled="{Binding CanBeNull}"
+                                ToolTip.Tip="Set to NULL" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

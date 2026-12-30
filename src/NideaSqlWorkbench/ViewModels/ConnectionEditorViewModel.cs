@@ -31,12 +31,19 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         Timeout = profile.ConnectTimeoutSeconds;
         SqlMode = profile.SqlMode;
         AllowLocalInfile = profile.AllowLocalInfile;
+        IsProduction = profile.IsProduction;
+        Socket = profile.Socket;
+        MethodIndex = profile.Socket.Length > 0 ? 1 : 0;
         Notes = profile.Notes;
         UseSsh = profile.UseSsh;
         SshHost = profile.SshHost;
         SshPort = profile.SshPort;
         SshUser = profile.SshUser;
         SshKeyFile = profile.SshKeyFile;
+        SshForServer = profile.SshForServer;
+        StartCommand = profile.StartCommand;
+        StopCommand = profile.StopCommand;
+        StatusCommand = profile.StatusCommand;
         if (!isNew) _ = LoadPasswordAsync();
     }
 
@@ -91,10 +98,54 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     public partial bool AllowLocalInfile { get; set; }
 
     [ObservableProperty]
+    public partial bool IsProduction { get; set; }
+
+    public static string[] Methods { get; } = ["TCP/IP", OperatingSystem.IsWindows() ? "Named pipe" : "Local socket"];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UsesSocket), nameof(UsesTcp))]
+    public partial int MethodIndex { get; set; }
+
+    public bool UsesSocket => MethodIndex == 1;
+    public bool UsesTcp => !UsesSocket;
+
+    [ObservableProperty]
+    public partial string Socket { get; set; }
+
+    partial void OnMethodIndexChanged(int value)
+    {
+        if (value != 1) return;
+        if (Socket.Length == 0) Socket = WorkbenchImporter.DefaultSocket;
+        UseSsh = false;   // a tunnel leads to a host and port
+    }
+
+    partial void OnUseSshChanged(bool value)
+    {
+        if (value) MethodIndex = 0;
+    }
+
+    [ObservableProperty]
     public partial string Notes { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSshLogin))]
     public partial bool UseSsh { get; set; }
+
+    /// <summary>Use the SSH login for the server's logs, options file and starting and stopping it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSshLogin))]
+    public partial bool SshForServer { get; set; }
+
+    public bool HasSshLogin => UseSsh || SshForServer;
+
+    [ObservableProperty]
+    public partial string StartCommand { get; set; }
+
+    [ObservableProperty]
+    public partial string StopCommand { get; set; }
+
+    [ObservableProperty]
+    public partial string StatusCommand { get; set; }
 
     [ObservableProperty]
     public partial string SshHost { get; set; }
@@ -129,7 +180,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         var pw = await _manager.GetSavedPasswordAsync(_profile);
         if (pw is not null && Password.Length == 0) Password = pw;
         _passwordLoaded = true;
-        if (_profile.UseSsh)
+        if (_profile.HasSshLogin)
         {
             var ssh = await _manager.GetSshSecretAsync(_profile);
             if (ssh is not null && SshPassword.Length == 0) SshPassword = ssh;
@@ -155,11 +206,17 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         p.SqlMode = SqlMode.Trim();
         p.AllowLocalInfile = AllowLocalInfile;
         p.Notes = Notes;
+        p.IsProduction = IsProduction;
+        p.Socket = UsesSocket ? Socket.Trim() : "";
         p.UseSsh = UseSsh;
         p.SshHost = SshHost.Trim();
         p.SshPort = SshPort;
         p.SshUser = SshUser.Trim();
         p.SshKeyFile = SshKeyFile.Trim();
+        p.SshForServer = SshForServer;
+        p.StartCommand = StartCommand.Trim();
+        p.StopCommand = StopCommand.Trim();
+        p.StatusCommand = StatusCommand.Trim();
         return p;
     }
 
@@ -203,7 +260,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         else if (!p.SavePassword || (_passwordLoaded && Password.Length == 0)) await _manager.ForgetPasswordAsync(p);
         // host/port/user changed: the old keyring entry is stale
         if (!IsNew && p.SecretKey != _profile.SecretKey) await _manager.ForgetPasswordAsync(_profile);
-        if (p.UseSsh && SshPassword.Length > 0) await _manager.SaveSshSecretAsync(p, SshPassword);
+        if (p.HasSshLogin && SshPassword.Length > 0) await _manager.SaveSshSecretAsync(p, SshPassword);
         else if (_sshPasswordLoaded && SshPassword.Length == 0) await _manager.ForgetSshSecretAsync(p);
         Result = p;
         return true;
