@@ -1,10 +1,19 @@
+# A push to master gets the quick check: Linux build and unit tests.
+# Pull requests, release tags (through release.yml) and the Run workflow button get everything.
 name: Build
 
 on:
   push:
     branches: [master]
+    paths-ignore: ["**/*.md"]
   pull_request:
   workflow_call:
+  workflow_dispatch:
+
+# a newer push replaces the one still running; the event name keeps pushes from cancelling a manual run
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: read
@@ -14,7 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # called from release.yml the event is still "push", so tags are told apart by ref_type
+        os: ${{ fromJSON((github.event_name != 'push' || github.ref_type == 'tag') && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -26,6 +36,7 @@ jobs:
       - run: dotnet test tests/NideaSqlWorkbench.Tests -c Release --no-build
 
   server-checks:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
