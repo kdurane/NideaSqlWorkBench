@@ -79,12 +79,20 @@ same bar through their content template below.
     <!--
         A floating dock window: our title bar (the focused tab's title, which Dock puts in the window's Title) above the
         layout, in place of Dock's template. Dragging the bar moves it through Dock, so it can be dropped back in a dock.
+        The strip below stands in for the main window's status bar: without it a grid's cut-off last row and its scroll
+        bar sit right on the frame, and the tab looks like it runs past the bottom of the window.
     -->
     <Style Selector="HostWindow.customChrome">
         <Setter Property="ContentTemplate">
             <DataTemplate x:DataType="dockControls:IRootDock">
                 <DockPanel>
                     <views:WindowTitleBar DockPanel.Dock="Top" />
+                    <Border
+                        Height="10"
+                        Background="{DynamicResource AppStatusBarBackgroundBrush}"
+                        BorderBrush="{DynamicResource DockBorderSubtleBrush}"
+                        BorderThickness="0,1,0,0"
+                        DockPanel.Dock="Bottom" />
                     <OverlayHost VisualTreeLifecycleBehavior.IsEnabled="True">
                         <DockControl Layout="{Binding}" />
                     </OverlayHost>
