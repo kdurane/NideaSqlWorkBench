@@ -107,7 +107,7 @@
                         Classes="tool"
                         IsChecked="{Binding CollectStats}"
                         ToolTip.Tip="Collect query stats: count the rows read, sorts and temporary tables of each statement (ROW_COUNT() and FOUND_ROWS() then see those counting queries)">
-                        <PathIcon Data="{StaticResource Icon.Dashboard}" />
+                        <PathIcon Data="{StaticResource Icon.Measure}" />
                     </ToggleButton>
                     <Separator />
                     <PathIcon
@@ -155,7 +155,12 @@
         </Border>
 
         <!--  Also in a torn-off window, which has no bar of its own.  -->
-        <Border Height="3" Background="{DynamicResource AppProductionBrush}" DockPanel.Dock="Top" IsVisible="{Binding IsProduction}" ToolTip.Tip="Production server" />
+        <Border
+            Height="3"
+            Background="{DynamicResource AppProductionBrush}"
+            DockPanel.Dock="Top"
+            IsVisible="{Binding IsProduction}"
+            ToolTip.Tip="Production server" />
         <Grid Name="Split" RowDefinitions="*,Auto,0">
             <ae:TextEditor
                 Name="Editor"
@@ -189,7 +194,10 @@
                             ToolTip.Tip="{Binding Sql}">
                             <StackPanel.ContextMenu>
                                 <ContextMenu>
-                                    <MenuItem Header="Pin Tab (keep when running again)" IsChecked="{Binding IsPinned, Mode=TwoWay}" ToggleType="CheckBox" />
+                                    <MenuItem
+                                        Header="Pin Tab (keep when running again)"
+                                        IsChecked="{Binding IsPinned, Mode=TwoWay}"
+                                        ToggleType="CheckBox" />
                                     <MenuItem Click="OnRenameResult" Header="Rename Tab…" />
                                     <Separator />
                                     <MenuItem Click="OnCloseResult" Header="Close Tab" />

@@ -24,136 +24,304 @@
         <v:WindowTitleBar DockPanel.Dock="Top">
             <v:WindowTitleBar.BarContent>
                 <Grid ColumnDefinitions="Auto,Auto,*">
-                    <Image Width="18" Height="18" Margin="10,0,4,0" IsHitTestVisible="False" Source="/Assets/icon-32.png" />
-        <Menu Grid.Column="1" VerticalAlignment="Center" Background="Transparent">
-            <MenuItem Header="_File">
-                <MenuItem Command="{Binding HomeCommand}" Header="_Connections…" />
-                <MenuItem Command="{Binding NewQueryCommand}" Header="New _SQL Tab" InputGesture="Ctrl+T" />
-                <MenuItem Command="{Binding OpenScriptCommand}" Header="_Open SQL Script…" InputGesture="Ctrl+Shift+O" />
-                <MenuItem Command="{Binding SaveCommand}" Header="_Save Script" InputGesture="Ctrl+S" />
-                <MenuItem Command="{Binding SaveAsCommand}" Header="Save Script _As…" InputGesture="Ctrl+Shift+S" />
-                <Separator />
-                <MenuItem Command="{Binding CloseTabCommand}" Header="_Close Tab" InputGesture="Ctrl+W" />
-                <MenuItem Command="{Binding DisconnectCommand}" Header="_Disconnect" IsEnabled="{Binding HasConnection}" />
-                <Separator />
-                <MenuItem Click="OnExit" Header="E_xit" />
-            </MenuItem>
-            <MenuItem Header="_Query">
-                <MenuItem Command="{Binding ActiveEditor.ExecuteAllCommand, FallbackValue={x:Null}}" Header="Execute (All or Selection)" InputGesture="Ctrl+Shift+Enter" />
-                <MenuItem Command="{Binding ActiveEditor.ExecuteCurrentCommand, FallbackValue={x:Null}}" Header="Execute Current Statement" InputGesture="Ctrl+Enter" />
-                <MenuItem Command="{Binding ActiveEditor.ExecuteAllToTextCommand, FallbackValue={x:Null}}" Header="Execute (All or Selection) to Text" />
-                <MenuItem Command="{Binding ActiveEditor.ExecuteCurrentVerticalCommand, FallbackValue={x:Null}}" Header="Execute Current Statement (Vertical Text)" />
-                <MenuItem Command="{Binding ActiveEditor.ExplainCommand, FallbackValue={x:Null}}" Header="Explain Current Statement" InputGesture="Ctrl+Alt+X" />
-                <MenuItem Command="{Binding ActiveEditor.StopCommand, FallbackValue={x:Null}}" Header="Stop" />
-                <Separator />
-                <MenuItem Command="{Binding ActiveEditor.CommitCommand, FallbackValue={x:Null}}" Header="Commit Transaction" />
-                <MenuItem Command="{Binding ActiveEditor.RollbackCommand, FallbackValue={x:Null}}" Header="Rollback Transaction" />
-                <Separator />
-                <MenuItem Command="{Binding ActiveEditor.BeautifyCommand, FallbackValue={x:Null}}" Header="Beautify / Reformat" InputGesture="Ctrl+B" />
-                <MenuItem Command="{Binding ActiveEditor.SaveSnippetCommand, FallbackValue={x:Null}}" Header="Save as Snippet…" />
-                <Separator />
-                <MenuItem Header="Collect Query Stats" IsChecked="{Binding ActiveEditor.CollectStats, FallbackValue=False}" IsEnabled="{Binding ActiveEditor, Converter={x:Static ObjectConverters.IsNotNull}}" ToggleType="CheckBox" />
-            </MenuItem>
-            <MenuItem Header="_Server" IsEnabled="{Binding HasConnection}">
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="status" Header="Server _Status" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="connections" Header="_Client Connections" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="users" Header="_Users and Privileges" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="variables" Header="Status and System _Variables" />
-                <Separator />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="export" Header="Data _Export" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="import" Header="Data _Import/Restore" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="tableimport" Header="_Table Data Import (CSV, JSON, Excel)" />
-                <Separator />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="service" Header="Startup / Shut_down" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="logs" Header="Server _Logs" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="options" Header="_Options File" />
-                <Separator />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="performance" Header="_Dashboard" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="reports" Header="_Performance Reports" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="perfsetup" Header="Performance Schema Setup" />
-            </MenuItem>
-            <MenuItem Header="_Database" IsEnabled="{Binding HasConnection}">
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="search" Header="_Search Table Data" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="compare" Header="_Compare Schemas" />
-                <MenuItem Command="{Binding AdminCommand}" CommandParameter="copy" Header="Copy S_chema" />
-            </MenuItem>
-            <MenuItem Header="_View">
-                <MenuItem Command="{Binding ToggleThemeCommand}" Header="Switch Dark / Light Theme" />
-                <MenuItem Command="{Binding ResetLayoutCommand}" Header="Reset Layout" />
-                <Separator />
-                <MenuItem Command="{Binding OpenSettingsCommand}" Header="_Settings…" />
-            </MenuItem>
-            <MenuItem Header="_Help">
-                <MenuItem Command="{Binding ActiveEditor.HelpCommand, FallbackValue={x:Null}}" Header="_SQL Help on the Word at the Cursor" InputGesture="F1" />
-                <MenuItem Command="{Binding AboutCommand}" Header="_About" />
-            </MenuItem>
-        </Menu>
-                    <TextBlock Grid.Column="2" Margin="12,0" HorizontalAlignment="Center" VerticalAlignment="Center" Classes="muted" FontSize="12" IsHitTestVisible="False" Text="{Binding WindowTitle}" />
+                    <Image
+                        Width="18"
+                        Height="18"
+                        Margin="10,0,4,0"
+                        IsHitTestVisible="False"
+                        Source="/Assets/icon-32.png" />
+                    <Menu
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Background="Transparent">
+                        <MenuItem Header="_File">
+                            <MenuItem Command="{Binding HomeCommand}" Header="_Connections…" />
+                            <MenuItem
+                                Command="{Binding NewQueryCommand}"
+                                Header="New _SQL Tab"
+                                InputGesture="Ctrl+T" />
+                            <MenuItem
+                                Command="{Binding OpenScriptCommand}"
+                                Header="_Open SQL Script…"
+                                InputGesture="Ctrl+Shift+O" />
+                            <MenuItem
+                                Command="{Binding SaveCommand}"
+                                Header="_Save Script"
+                                InputGesture="Ctrl+S" />
+                            <MenuItem
+                                Command="{Binding SaveAsCommand}"
+                                Header="Save Script _As…"
+                                InputGesture="Ctrl+Shift+S" />
+                            <Separator />
+                            <MenuItem
+                                Command="{Binding CloseTabCommand}"
+                                Header="_Close Tab"
+                                InputGesture="Ctrl+W" />
+                            <MenuItem
+                                Command="{Binding DisconnectCommand}"
+                                Header="_Disconnect"
+                                IsEnabled="{Binding HasConnection}" />
+                            <Separator />
+                            <MenuItem Click="OnExit" Header="E_xit" />
+                        </MenuItem>
+                        <MenuItem Header="_Query">
+                            <MenuItem
+                                Command="{Binding ActiveEditor.ExecuteAllCommand, FallbackValue={x:Null}}"
+                                Header="Execute (All or Selection)"
+                                InputGesture="Ctrl+Shift+Enter" />
+                            <MenuItem
+                                Command="{Binding ActiveEditor.ExecuteCurrentCommand, FallbackValue={x:Null}}"
+                                Header="Execute Current Statement"
+                                InputGesture="Ctrl+Enter" />
+                            <MenuItem Command="{Binding ActiveEditor.ExecuteAllToTextCommand, FallbackValue={x:Null}}" Header="Execute (All or Selection) to Text" />
+                            <MenuItem Command="{Binding ActiveEditor.ExecuteCurrentVerticalCommand, FallbackValue={x:Null}}" Header="Execute Current Statement (Vertical Text)" />
+                            <MenuItem
+                                Command="{Binding ActiveEditor.ExplainCommand, FallbackValue={x:Null}}"
+                                Header="Explain Current Statement"
+                                InputGesture="Ctrl+Alt+X" />
+                            <MenuItem Command="{Binding ActiveEditor.StopCommand, FallbackValue={x:Null}}" Header="Stop" />
+                            <Separator />
+                            <MenuItem Command="{Binding ActiveEditor.CommitCommand, FallbackValue={x:Null}}" Header="Commit Transaction" />
+                            <MenuItem Command="{Binding ActiveEditor.RollbackCommand, FallbackValue={x:Null}}" Header="Rollback Transaction" />
+                            <Separator />
+                            <MenuItem
+                                Command="{Binding ActiveEditor.BeautifyCommand, FallbackValue={x:Null}}"
+                                Header="Beautify / Reformat"
+                                InputGesture="Ctrl+B" />
+                            <MenuItem Command="{Binding ActiveEditor.SaveSnippetCommand, FallbackValue={x:Null}}" Header="Save as Snippet…" />
+                            <Separator />
+                            <MenuItem
+                                Header="Collect Query Stats"
+                                IsChecked="{Binding ActiveEditor.CollectStats, FallbackValue=False}"
+                                IsEnabled="{Binding ActiveEditor, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                ToggleType="CheckBox" />
+                        </MenuItem>
+                        <MenuItem Header="_Server" IsEnabled="{Binding HasConnection}">
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="status"
+                                Header="Server _Status" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="connections"
+                                Header="_Client Connections" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="users"
+                                Header="_Users and Privileges" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="variables"
+                                Header="Status and System _Variables" />
+                            <Separator />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="export"
+                                Header="Data _Export" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="import"
+                                Header="Data _Import/Restore" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="tableimport"
+                                Header="_Table Data Import (CSV, JSON, Excel)" />
+                            <Separator />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="service"
+                                Header="Startup / Shut_down" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="logs"
+                                Header="Server _Logs" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="options"
+                                Header="_Options File" />
+                            <Separator />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="performance"
+                                Header="_Dashboard" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="reports"
+                                Header="_Performance Reports" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="perfsetup"
+                                Header="Performance Schema Setup" />
+                        </MenuItem>
+                        <MenuItem Header="_Database" IsEnabled="{Binding HasConnection}">
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="search"
+                                Header="_Search Table Data" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="compare"
+                                Header="_Compare Schemas" />
+                            <MenuItem
+                                Command="{Binding AdminCommand}"
+                                CommandParameter="copy"
+                                Header="Copy S_chema" />
+                        </MenuItem>
+                        <MenuItem Header="_View">
+                            <MenuItem Command="{Binding ToggleThemeCommand}" Header="Switch Dark / Light Theme" />
+                            <MenuItem Command="{Binding ResetLayoutCommand}" Header="Reset Layout" />
+                            <Separator />
+                            <MenuItem Command="{Binding OpenSettingsCommand}" Header="_Settings…" />
+                        </MenuItem>
+                        <MenuItem Header="_Help">
+                            <MenuItem
+                                Command="{Binding ActiveEditor.HelpCommand, FallbackValue={x:Null}}"
+                                Header="_SQL Help on the Word at the Cursor"
+                                InputGesture="F1" />
+                            <MenuItem Command="{Binding AboutCommand}" Header="_About" />
+                        </MenuItem>
+                    </Menu>
+                    <TextBlock
+                        Grid.Column="2"
+                        Margin="12,0"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Classes="muted"
+                        FontSize="12"
+                        IsHitTestVisible="False"
+                        Text="{Binding WindowTitle}" />
                 </Grid>
             </v:WindowTitleBar.BarContent>
         </v:WindowTitleBar>
 
         <Border Classes="toolbar" DockPanel.Dock="Top">
             <StackPanel Orientation="Horizontal" Spacing="1">
-                <Button Classes="tool" Command="{Binding HomeCommand}" ToolTip.Tip="Connections: open another server">
+                <Button
+                    Classes="tool"
+                    Command="{Binding HomeCommand}"
+                    ToolTip.Tip="Connections: open another server">
                     <PathIcon Data="{StaticResource Icon.Home}" />
                 </Button>
                 <Separator />
-                <Button Classes="tool" Command="{Binding NewQueryCommand}" ToolTip.Tip="New SQL tab for running queries (Ctrl+T); Workbench calls it both New Query Tab and New SQL Tab">
+                <Button
+                    Classes="tool"
+                    Command="{Binding NewQueryCommand}"
+                    ToolTip.Tip="New SQL tab for running queries (Ctrl+T); Workbench calls it both New Query Tab and New SQL Tab">
                     <PathIcon Data="{StaticResource Icon.NewQuery}" />
                 </Button>
-                <Button Classes="tool" Command="{Binding OpenScriptCommand}" ToolTip.Tip="Open SQL script">
+                <Button
+                    Classes="tool"
+                    Command="{Binding OpenScriptCommand}"
+                    ToolTip.Tip="Open SQL script">
                     <PathIcon Data="{StaticResource Icon.Open}" />
                 </Button>
                 <Separator />
-                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="SCHEMA" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New schema">
+                <Button
+                    Classes="tool"
+                    Command="{Binding Navigator.CreateNewCommand}"
+                    CommandParameter="SCHEMA"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="New schema">
                     <Panel>
                         <PathIcon Data="{StaticResource Icon.Schema}" />
-                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.PlusCircle}" />
                     </Panel>
                 </Button>
-                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="TABLE" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New table (in the selected or default schema)">
+                <Button
+                    Classes="tool"
+                    Command="{Binding Navigator.CreateNewCommand}"
+                    CommandParameter="TABLE"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="New table (in the selected or default schema)">
                     <Panel>
                         <PathIcon Data="{StaticResource Icon.Table}" />
-                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.PlusCircle}" />
                     </Panel>
                 </Button>
-                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="VIEW" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New view (in the selected or default schema)">
+                <Button
+                    Classes="tool"
+                    Command="{Binding Navigator.CreateNewCommand}"
+                    CommandParameter="VIEW"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="New view (in the selected or default schema)">
                     <Panel>
-                        <PathIcon Data="{StaticResource Icon.View}" />
-                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                        <PathIcon
+                            Width="18"
+                            Height="18"
+                            Data="{StaticResource Icon.View}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.PlusCircle}" />
                     </Panel>
                 </Button>
-                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="PROCEDURE" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New stored procedure (in the selected or default schema)">
+                <Button
+                    Classes="tool"
+                    Command="{Binding Navigator.CreateNewCommand}"
+                    CommandParameter="PROCEDURE"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="New stored procedure (in the selected or default schema)">
                     <Panel>
                         <PathIcon Data="{StaticResource Icon.Procedure}" />
-                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.PlusCircle}" />
                     </Panel>
                 </Button>
-                <Button Classes="tool" Command="{Binding Navigator.CreateNewCommand}" CommandParameter="FUNCTION" IsEnabled="{Binding HasConnection}" ToolTip.Tip="New function (in the selected or default schema)">
+                <Button
+                    Classes="tool"
+                    Command="{Binding Navigator.CreateNewCommand}"
+                    CommandParameter="FUNCTION"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="New function (in the selected or default schema)">
                     <Panel>
                         <PathIcon Data="{StaticResource Icon.Function}" />
-                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.Plus}" />
+                        <PathIcon Classes="newBadge" Data="{StaticResource Icon.PlusCircle}" />
                     </Panel>
                 </Button>
                 <Separator />
-                <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="status" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Server status">
+                <Button
+                    Classes="tool"
+                    Command="{Binding AdminCommand}"
+                    CommandParameter="status"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="Server status">
                     <PathIcon Data="{StaticResource Icon.Dashboard}" />
                 </Button>
-                <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="connections" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Client connections">
+                <Button
+                    Classes="tool"
+                    Command="{Binding AdminCommand}"
+                    CommandParameter="connections"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="Client connections">
                     <PathIcon Data="{StaticResource Icon.Connections}" />
                 </Button>
-                <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="users" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Users and privileges">
+                <Button
+                    Classes="tool"
+                    Command="{Binding AdminCommand}"
+                    CommandParameter="users"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="Users and privileges">
                     <PathIcon Data="{StaticResource Icon.User}" />
                 </Button>
-                <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="variables" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Status and system variables">
+                <Button
+                    Classes="tool"
+                    Command="{Binding AdminCommand}"
+                    CommandParameter="variables"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="Status and system variables">
                     <PathIcon Data="{StaticResource Icon.Variables}" />
                 </Button>
                 <Separator />
-                <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="export" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Data export">
+                <Button
+                    Classes="tool"
+                    Command="{Binding AdminCommand}"
+                    CommandParameter="export"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="Data export">
                     <PathIcon Data="{StaticResource Icon.Export}" />
                 </Button>
-                <Button Classes="tool" Command="{Binding AdminCommand}" CommandParameter="import" IsEnabled="{Binding HasConnection}" ToolTip.Tip="Data import / restore">
+                <Button
+                    Classes="tool"
+                    Command="{Binding AdminCommand}"
+                    CommandParameter="import"
+                    IsEnabled="{Binding HasConnection}"
+                    ToolTip.Tip="Data import / restore">
                     <PathIcon Data="{StaticResource Icon.Import}" />
                 </Button>
             </StackPanel>
@@ -166,7 +334,10 @@
             TextElement.Foreground="{DynamicResource AppStatusBarForegroundBrush}">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock FontSize="11.5" Text="{Binding StatusConnection}" />
-                <TextBlock Grid.Column="1" FontSize="11.5" Text="{Binding ActiveEditor.Status, FallbackValue=''}" />
+                <TextBlock
+                    Grid.Column="1"
+                    FontSize="11.5"
+                    Text="{Binding ActiveEditor.Status, FallbackValue=''}" />
             </Grid>
         </Border>
 
@@ -175,7 +346,12 @@
             Background="{DynamicResource AppProductionBrush}"
             DockPanel.Dock="Top"
             IsVisible="{Binding IsProduction}">
-            <TextBlock HorizontalAlignment="Center" FontSize="11.5" FontWeight="Bold" Foreground="White" Text="{Binding ProductionText}" />
+            <TextBlock
+                HorizontalAlignment="Center"
+                FontSize="11.5"
+                FontWeight="Bold"
+                Foreground="White"
+                Text="{Binding ProductionText}" />
         </Border>
 
         <DockControl Name="DockArea" Layout="{Binding Layout}" />

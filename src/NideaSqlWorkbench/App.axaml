@@ -18,6 +18,7 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="/Styles/SearchPanelTheme.axaml" />
                 <ResourceInclude Source="/Styles/ThemeResources.axaml" />
                 <ResourceInclude Source="/Styles/Icons.axaml" />
             </ResourceDictionary.MergedDictionaries>

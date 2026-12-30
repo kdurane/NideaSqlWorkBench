@@ -1,0 +1,253 @@
+<ResourceDictionary
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:search="using:AvaloniaEdit.Search">
+
+    <!--  A flat 22x22 icon button: no chrome until the pointer is over it.  -->
+    <ControlTheme x:Key="SearchPanelButton" TargetType="Button">
+        <Setter Property="Width" Value="22" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="Margin" Value="2,0,0,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource SearchPanelForegroundBrush}" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border
+                    Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+                    <ContentPresenter Content="{TemplateBinding Content}" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SearchPanelButtonHoverBrush}" />
+        </Style>
+        <Style Selector="^:pressed">
+            <Setter Property="Background" Value="{DynamicResource SearchPanelButtonPressedBrush}" />
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Opacity" Value="0.4" />
+        </Style>
+    </ControlTheme>
+
+    <!--  An option (Aa, ab, .*): the same flat button, outlined and tinted with the accent colour while it's on.  -->
+    <ControlTheme x:Key="SearchPanelOption" TargetType="ToggleButton">
+        <Setter Property="Width" Value="22" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="Margin" Value="0,0,2,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource SearchPanelForegroundBrush}" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border
+                    Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+                    <ContentPresenter Content="{TemplateBinding Content}" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SearchPanelButtonHoverBrush}" />
+        </Style>
+        <Style Selector="^:checked">
+            <Setter Property="Background" Value="{DynamicResource SearchPanelOptionCheckedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SearchPanelOptionCheckedBorderBrush}" />
+        </Style>
+        <Style Selector="^:checked:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SearchPanelOptionCheckedHoverBrush}" />
+        </Style>
+    </ControlTheme>
+
+    <!--  The Find/Replace chevron: an option button, but with no "on" tint (its pointing down says it's open).  -->
+    <ControlTheme
+        x:Key="SearchPanelExpander"
+        BasedOn="{StaticResource SearchPanelOption}"
+        TargetType="ToggleButton">
+        <Style Selector="^:checked">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="^:checked:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SearchPanelButtonHoverBrush}" />
+        </Style>
+    </ControlTheme>
+
+    <!--  The find and replace boxes: the app's standard input height and text size, wide enough for a typical search.  -->
+    <ControlTheme
+        x:Key="SearchPanelTextBox"
+        BasedOn="{StaticResource {x:Type TextBox}}"
+        TargetType="TextBox">
+        <Setter Property="Width" Value="240" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Padding" Value="6,2" />
+        <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </ControlTheme>
+
+    <ControlTheme x:Key="{x:Type search:SearchPanel}" TargetType="search:SearchPanel">
+        <Setter Property="Background" Value="{DynamicResource SearchPanelBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SearchPanelBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SearchPanelForegroundBrush}" />
+        <Setter Property="BorderThickness" Value="1,0,1,1" />
+        <Setter Property="CornerRadius" Value="0,0,4,4" />
+        <!--  Clear of the editor's vertical scroll bar.  -->
+        <Setter Property="Margin" Value="0,0,18,0" />
+        <Setter Property="FontSize" Value="{DynamicResource UiFontSize}" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border
+                    Name="PART_Border"
+                    Padding="4"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto">
+
+                        <!--  › / ⌄ : switches between Find and Replace (hidden in read-only documents).  -->
+                        <ToggleButton
+                            Name="Expander"
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            Margin="0,0,2,0"
+                            IsChecked="{Binding IsReplaceMode, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                            IsVisible="{Binding !TextEditor.IsReadOnly, RelativeSource={RelativeSource TemplatedParent}}"
+                            Theme="{StaticResource SearchPanelExpander}"
+                            ToolTip.Tip="Toggle between Find and Replace">
+                            <PathIcon Name="ExpanderIcon" Data="{DynamicResource Icon.ChevronRight}" />
+                        </ToggleButton>
+
+                        <!--  Row 0: what to find, then previous / next / close.  -->
+                        <TextBox
+                            Name="PART_searchTextBox"
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            PlaceholderText="Find..."
+                            Text="{Binding SearchPattern, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                            Theme="{StaticResource SearchPanelTextBox}" />
+                        <StackPanel
+                            Grid.Row="0"
+                            Grid.Column="2"
+                            Margin="2,0,0,0"
+                            Orientation="Horizontal">
+                            <Button
+                                Command="{Binding FindPrevious, RelativeSource={RelativeSource TemplatedParent}}"
+                                Theme="{StaticResource SearchPanelButton}"
+                                ToolTip.Tip="Find previous (Shift+F3)">
+                                <PathIcon Data="{DynamicResource Icon.ArrowUp}" />
+                            </Button>
+                            <Button
+                                Command="{Binding FindNext, RelativeSource={RelativeSource TemplatedParent}}"
+                                Theme="{StaticResource SearchPanelButton}"
+                                ToolTip.Tip="Find next (F3)">
+                                <!--  FindNext(int startOffset): -1 means from the caret.  -->
+                                <Button.CommandParameter>
+                                    <x:Int32>-1</x:Int32>
+                                </Button.CommandParameter>
+                                <PathIcon Data="{DynamicResource Icon.ArrowDown}" />
+                            </Button>
+                            <Button
+                                Margin="6,0,0,0"
+                                Command="{Binding Close, RelativeSource={RelativeSource TemplatedParent}}"
+                                Theme="{StaticResource SearchPanelButton}"
+                                ToolTip.Tip="Close (Esc)">
+                                <PathIcon Data="{DynamicResource Icon.Close}" />
+                            </Button>
+                        </StackPanel>
+
+                        <!--  Row 1 (Replace mode): the replacement, then replace next / replace all.  -->
+                        <TextBox
+                            Name="PART_replaceTextBox"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Margin="0,4,0,0"
+                            IsVisible="{Binding IsReplaceMode, RelativeSource={RelativeSource TemplatedParent}}"
+                            PlaceholderText="Replace..."
+                            Text="{Binding ReplacePattern, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                            Theme="{StaticResource SearchPanelTextBox}" />
+                        <StackPanel
+                            Grid.Row="1"
+                            Grid.Column="2"
+                            Margin="2,4,0,0"
+                            IsVisible="{Binding IsReplaceMode, RelativeSource={RelativeSource TemplatedParent}}"
+                            Orientation="Horizontal">
+                            <Button
+                                Command="{Binding ReplaceNext, RelativeSource={RelativeSource TemplatedParent}}"
+                                Theme="{StaticResource SearchPanelButton}"
+                                ToolTip.Tip="Replace next (Alt+R)">
+                                <PathIcon Data="{DynamicResource Icon.FindReplace}" />
+                            </Button>
+                            <Button
+                                Command="{Binding ReplaceAll, RelativeSource={RelativeSource TemplatedParent}}"
+                                Theme="{StaticResource SearchPanelButton}"
+                                ToolTip.Tip="Replace all (Alt+A)">
+                                <PathIcon Data="{DynamicResource Icon.FileReplaceOutline}" />
+                            </Button>
+                        </StackPanel>
+
+                        <!--  Row 2: the options, and the match count on the right.  -->
+                        <DockPanel
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            Grid.ColumnSpan="2"
+                            Margin="0,4,0,0">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                <ToggleButton
+                                    IsChecked="{Binding MatchCase, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                    Theme="{StaticResource SearchPanelOption}"
+                                    ToolTip.Tip="Match case">
+                                    <PathIcon Data="{DynamicResource Icon.FormatLetterCase}" />
+                                </ToggleButton>
+                                <ToggleButton
+                                    IsChecked="{Binding WholeWords, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                    Theme="{StaticResource SearchPanelOption}"
+                                    ToolTip.Tip="Match whole word">
+                                    <PathIcon Data="{DynamicResource Icon.FormatLetterMatches}" />
+                                </ToggleButton>
+                                <ToggleButton
+                                    IsChecked="{Binding UseRegex, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                    Theme="{StaticResource SearchPanelOption}"
+                                    ToolTip.Tip="Use regular expressions">
+                                    <PathIcon Data="{DynamicResource Icon.Regex}" />
+                                </ToggleButton>
+                            </StackPanel>
+                            <StackPanel
+                                Name="PART_MessageView"
+                                Margin="8,0,2,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                IsVisible="False">
+                                <TextBlock Name="PART_MessageContent" Foreground="{DynamicResource SearchPanelMessageBrush}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+
+        <!--  The expander's chevron points down while the Replace row is showing.  -->
+        <!--  Its shape is swapped: PathIcon (Avalonia 12) sets RenderTransform on its template in code, over a style's rotate().  -->
+        <Style Selector="^ /template/ ToggleButton#Expander:checked PathIcon#ExpanderIcon">
+            <Setter Property="Data" Value="{DynamicResource Icon.ChevronDown}" />
+        </Style>
+        <Style Selector="^ /template/ PathIcon">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+        </Style>
+    </ControlTheme>
+</ResourceDictionary>

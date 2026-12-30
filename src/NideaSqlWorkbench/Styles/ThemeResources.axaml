@@ -126,6 +126,16 @@
             <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
             <StaticResource x:Key="GridSelectionBrush" ResourceKey="AppSelectionBrush" />
             <StaticResource x:Key="GridHoverRowBrush" ResourceKey="AppHoverBrush" />
+            <!--  The editor's find panel (Styles/SearchPanelTheme.axaml)  -->
+            <StaticResource x:Key="SearchPanelBackgroundBrush" ResourceKey="AppPanelBackgroundBrush" />
+            <StaticResource x:Key="SearchPanelBorderBrush" ResourceKey="AppBorderBrush" />
+            <StaticResource x:Key="SearchPanelForegroundBrush" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="SearchPanelMessageBrush" ResourceKey="AppMutedForegroundBrush" />
+            <StaticResource x:Key="SearchPanelButtonHoverBrush" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SearchPanelButtonPressedBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="SearchPanelOptionCheckedBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="SearchPanelOptionCheckedHoverBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="SearchPanelOptionCheckedBorderBrush" ResourceKey="AppFocusBorderBrush" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
@@ -250,6 +260,16 @@
             <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
             <StaticResource x:Key="GridSelectionBrush" ResourceKey="AppSelectionBrush" />
             <StaticResource x:Key="GridHoverRowBrush" ResourceKey="AppHoverBrush" />
+            <!--  The editor's find panel (Styles/SearchPanelTheme.axaml)  -->
+            <StaticResource x:Key="SearchPanelBackgroundBrush" ResourceKey="AppPanelBackgroundBrush" />
+            <StaticResource x:Key="SearchPanelBorderBrush" ResourceKey="AppBorderBrush" />
+            <StaticResource x:Key="SearchPanelForegroundBrush" ResourceKey="AppForegroundBrush" />
+            <StaticResource x:Key="SearchPanelMessageBrush" ResourceKey="AppMutedForegroundBrush" />
+            <StaticResource x:Key="SearchPanelButtonHoverBrush" ResourceKey="AppHoverBrush" />
+            <StaticResource x:Key="SearchPanelButtonPressedBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="SearchPanelOptionCheckedBrush" ResourceKey="AppSelectionBrush" />
+            <StaticResource x:Key="SearchPanelOptionCheckedHoverBrush" ResourceKey="AppSelectionHoverBrush" />
+            <StaticResource x:Key="SearchPanelOptionCheckedBorderBrush" ResourceKey="AppFocusBorderBrush" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 </ResourceDictionary>
