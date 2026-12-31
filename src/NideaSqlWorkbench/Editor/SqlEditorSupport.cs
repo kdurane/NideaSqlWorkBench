@@ -15,7 +15,7 @@ namespace NideaSqlWorkbench.Editor;
 
 /// <summary>
 /// What every SQL text editor in the app gets: our colouring (following the theme), error underlines with tooltips,
-/// find/replace, completion as you type and on Ctrl+Space, and Ctrl+/ to comment lines. Views add their own keys.
+/// find/replace, the selected word marked elsewhere, details of the name under the pointer, completion as you type and on Ctrl+Space, and Ctrl+/ to comment lines. Views add their own keys.
 /// </summary>
 public sealed class SqlEditorSupport
 {
@@ -33,6 +33,10 @@ public sealed class SqlEditorSupport
     private readonly Avalonia.Threading.DispatcherTimer _idle = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private CancellationTokenSource? _checkCts;
     private FoldingManager? _folding;
+    private readonly SameWordRenderer _sameWord;
+    private HoverResult? _hover;      // the name whose details are showing
+    private int _hoverRequest;
+    private int? _clickedAt;          // no popup over a name just clicked, until the pointer has rested elsewhere
     private readonly Dictionary<string, SyntaxError?> _checked = [];
 
     public SqlEditorSupport(TextEditor editor, Func<CompletionEngine?> engine, Func<string?> schema, Func<bool> autoComplete)
@@ -51,6 +55,10 @@ public sealed class SqlEditorSupport
         editor.TextArea.TextEntering += OnTextEntering;
         editor.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         editor.TextArea.TextView.PointerMoved += OnPointerMoved;
+        editor.TextArea.TextView.PointerHover += OnPointerHover;
+        editor.TextArea.TextView.PointerExited += (_, _) => CloseHover();
+        editor.TextArea.TextView.ScrollOffsetChanged += (_, _) => CloseHover();
+        editor.TextArea.TextView.BackgroundRenderers.Add(_sameWord = new SameWordRenderer(editor.TextArea) { IsEnabled = _settings?.HighlightSameWord != false });
         editor.ActualThemeVariantChanged += (_, _) => ApplyTheme();
         editor.TextArea.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
         // a gap between the line numbers and the text (otherwise the text touches them)
@@ -62,6 +70,7 @@ public sealed class SqlEditorSupport
             {
                 st.PropertyChanged += OnSettingChanged;
                 ApplyBoldKeywords();
+                _sameWord.IsEnabled = st.HighlightSameWord;
             };
             editor.DetachedFromVisualTree += (_, _) => st.PropertyChanged -= OnSettingChanged;
         }
@@ -76,8 +85,14 @@ public sealed class SqlEditorSupport
         {
             _idle.Stop();
             _checkCts?.Cancel();
+            CloseHover();
         };
-        editor.TextChanged += (_, _) => LookSoon();
+        editor.TextChanged += (_, _) =>
+        {
+            CloseHover();
+            _clickedAt = null;
+            LookSoon();
+        };
     }
 
     // ---------------------------------------------------------------- folding and syntax, once typing pauses
@@ -180,6 +195,7 @@ public sealed class SqlEditorSupport
         if (e.PropertyName == nameof(Services.AppSettings.BoldKeywords)) ApplyBoldKeywords();
         else if (e.PropertyName == nameof(Services.AppSettings.CodeFolding)) { InstallFolding(); LookSoon(); }
         else if (e.PropertyName == nameof(Services.AppSettings.SyntaxCheck)) LookSoon();
+        else if (e.PropertyName == nameof(Services.AppSettings.HighlightSameWord)) _sameWord.IsEnabled = _settings?.HighlightSameWord != false;
     }
 
     private void ApplyBoldKeywords()
@@ -195,6 +211,8 @@ public sealed class SqlEditorSupport
     /// <summary>A right click outside the selection moves the caret there (so "execute current" runs what was clicked).</summary>
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        CloseHover();
+        _clickedAt = OffsetUnder(e);
         if (!e.GetCurrentPoint(_editor.TextArea).Properties.IsRightButtonPressed) return;
         if (_editor.GetPositionFromPoint(e.GetPosition(_editor.TextArea.TextView)) is not { } pos) return;
         var offset = _editor.Document.GetOffset(pos.Location);
@@ -292,6 +310,8 @@ public sealed class SqlEditorSupport
             _editor.TextArea.SelectionBrush = sb;
         if (_editor.TryFindResource("EditorCurrentLineBrush", theme, out var cl) && cl is IBrush clb)
             _editor.TextArea.TextView.CurrentLineBackground = clb;
+        if (_editor.TryFindResource("EditorSameWordBrush", theme, out var sw) && sw is IBrush swb)
+            _sameWord.Brush = swb;
         _editor.TextArea.TextView.Redraw();
     }
 
@@ -305,10 +325,68 @@ public sealed class SqlEditorSupport
     {
         if (Errors is null) return;
         var view = _editor.TextArea.TextView;
-        var pos = view.GetPosition(e.GetPosition(view) + view.ScrollOffset);
-        var message = pos is { } p ? Errors.MessageAt(_editor.Document.GetOffset(p.Location)) ?? SyntaxErrors?.MessageAt(_editor.Document.GetOffset(p.Location)) : null;
+        var message = ErrorAt(e);
+        if (message is null && _hover is { } h && OffsetUnder(e) is { } at && at >= h.Start && at < h.Start + h.Length) return;   // still on the name
+        CloseHover();
         ToolTip.SetTip(view, message);
         ToolTip.SetIsOpen(view, message is not null);
+    }
+
+    private string? ErrorAt(PointerEventArgs e)
+    {
+        var view = _editor.TextArea.TextView;
+        if (view.GetPosition(e.GetPosition(view) + view.ScrollOffset) is not { } p) return null;
+        var offset = _editor.Document.GetOffset(p.Location);
+        return Errors?.MessageAt(offset) ?? SyntaxErrors?.MessageAt(offset);
+    }
+
+    /// <summary>The character under the pointer; null when it isn't over text.</summary>
+    private int? OffsetUnder(PointerEventArgs e)
+    {
+        var view = _editor.TextArea.TextView;
+        return _editor.Document is { } doc && view.GetPositionFloor(e.GetPosition(view) + view.ScrollOffset) is { } p ? doc.GetOffset(p.Location) : null;
+    }
+
+    /// <summary>The pointer rests on a name: say what it is, unless there's an error to tell or a menu or list is open.</summary>
+    private async void OnPointerHover(object? sender, PointerEventArgs e)
+    {
+        try
+        {
+            var (names, functions) = (_settings?.HoverDetails != false, _settings?.FunctionHints != false);
+            if ((!names && !functions) || _hover is not null || _completion is not null || _editor.ContextMenu?.IsOpen == true) return;
+            var buttons = e.GetCurrentPoint(null).Properties;
+            if (buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed) return;
+            if (_engine() is not { } engine || OffsetUnder(e) is not { } offset || ErrorAt(e) is not null) return;
+            var doc = _editor.Document;
+            if (doc.TextLength > MaxFoldedText) return;
+            var (text, schema, request) = (doc.Text, _schema(), ++_hoverRequest);
+            var hover = await Task.Run(() => engine.DescribeAsync(text, offset, schema, names, functions));
+            // the pointer moved, or the text changed, while the schema was being read
+            if (request != _hoverRequest) return;
+            // after a double-click it would cover the words that just lit up
+            if (hover is not null && _clickedAt >= hover.Start && _clickedAt < hover.Start + hover.Length) return;
+            _clickedAt = null;
+            if (hover is null || _completion is not null || _editor.ContextMenu?.IsOpen == true) return;
+            var view = _editor.TextArea.TextView;
+            _hover = hover;
+            ToolTip.SetTip(view, HoverTip.Build(hover));
+            ToolTip.SetIsOpen(view, true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // only a hint: never worth an error message
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+    }
+
+    private void CloseHover()
+    {
+        _hoverRequest++;
+        if (_hover is null) return;
+        _hover = null;
+        var view = _editor.TextArea.TextView;
+        ToolTip.SetIsOpen(view, false);
+        ToolTip.SetTip(view, null);
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)

@@ -28,7 +28,7 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
         _tunnel = tunnel;
         Meta = Endpoint.NewSession();
         Schemas = new SchemaCache(Meta);
-        Completion = new CompletionEngine(Schemas, new CompletionOptions { UpperCaseKeywords = settings.UpperCaseKeywords });
+        Completion = new CompletionEngine(Schemas, new CompletionOptions { UpperCaseKeywords = settings.UpperCaseKeywords }) { HelpPage = HelpPageAsync };
     }
 
     public ConnectionProfile Profile { get; }
@@ -122,6 +122,14 @@ public sealed partial class ServerConnection : ObservableObject, IAsyncDisposabl
                 .Order(StringComparer.Ordinal)];
         }
         catch (Exception) { /* older server or MySQL: the common list */ }
+    }
+
+    /// <summary>One page of the server's help, by its exact name.</summary>
+    private async Task<string?> HelpPageAsync(string topic)
+    {
+        // the topic itself is (name, description, example); a list of several has other columns, and no name in the first
+        var rows = await Meta.QueryAsync("HELP " + SqlQuote.String(topic));
+        return rows.Count == 1 && rows[0].Length >= 2 && topic.Equals(rows[0][0] as string, StringComparison.OrdinalIgnoreCase) ? rows[0][1] as string : null;
     }
 
     /// <summary>A new session for an editor tab, opened in <paramref name="schema"/> (or the profile's default).</summary>

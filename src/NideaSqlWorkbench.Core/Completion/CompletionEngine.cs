@@ -14,7 +14,7 @@ public sealed class CompletionOptions
 /// name or alias), functions, procedures, types, engines, variables — chosen by <see cref="SqlContextAnalyzer"/>.
 /// Schema details come from the connection's <see cref="SchemaCache"/> (loaded on first need).
 /// </summary>
-public sealed class CompletionEngine(SchemaCache? cache, CompletionOptions? options = null)
+public sealed partial class CompletionEngine(SchemaCache? cache, CompletionOptions? options = null)
 {
     private readonly CompletionOptions _options = options ?? new CompletionOptions();
 

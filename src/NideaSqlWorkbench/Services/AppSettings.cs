@@ -70,6 +70,18 @@ public sealed partial class AppSettings : ObservableObject
     [ObservableProperty]
     public partial bool SyntaxCheck { get; set; } = true;
 
+    /// <summary>Mark the other places the selected word is in.</summary>
+    [ObservableProperty]
+    public partial bool HighlightSameWord { get; set; } = true;
+
+    /// <summary>Say what a built-in function does when the pointer rests on it (from the server's help).</summary>
+    [ObservableProperty]
+    public partial bool FunctionHints { get; set; } = true;
+
+    /// <summary>Say what a table, column or routine is when the pointer rests on its name.</summary>
+    [ObservableProperty]
+    public partial bool HoverDetails { get; set; } = true;
+
     /// <summary>Marks in the margin to fold statements and blocks away.</summary>
     [ObservableProperty]
     public partial bool CodeFolding { get; set; } = true;

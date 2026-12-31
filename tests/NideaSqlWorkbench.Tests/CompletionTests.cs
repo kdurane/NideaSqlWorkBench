@@ -36,6 +36,78 @@ public class CompletionTests
         return r.Items.Select(i => i.Label).ToList();
     }
 
+    /// <summary>What hovering the character after | says: the titles.</summary>
+    private static async Task<string> Hover(string sqlWithPointer)
+    {
+        var at = sqlWithPointer.IndexOf('|');
+        var r = await Engine().DescribeAsync(sqlWithPointer.Remove(at, 1), at, "shop");
+        return r is null ? "" : string.Join(",", r.Items.Select(i => i.Title));
+    }
+
+    [Theory]
+    [InlineData("select c.na|me from customers c", "customers.name")]
+    [InlineData("select |c.name from customers c", "shop.customers")]
+    [InlineData("select email from customers |c", "shop.customers")]
+    [InlineData("select `em|ail` from customers", "customers.email")]
+    [InlineData("select |id from customers c join orders o on o.customer_id = c.id", "customers.id,orders.id")]
+    [InlineData("select 1 from |orders", "shop.orders")]
+    [InlineData("select 1 from shop.|orders", "shop.orders")]
+    [InlineData("select 1 from |shop.orders", "shop")]
+    [InlineData("select shop.orders.|total from shop.orders", "orders.total")]
+    [InlineData("insert into orders (|total) values (1)", "orders.total")]
+    [InlineData("insert into |orders (total) values (1)", "shop.orders")]
+    [InlineData("update orders set |total = 1", "orders.total")]
+    [InlineData("call |refresh_totals()", "shop.refresh_totals")]
+    [InlineData("use |other", "other")]
+    [InlineData("|select id from orders", "")]
+    [InlineData("select 'to|tal' from orders", "")]
+    [InlineData("select 1 from orders -- |total", "")]
+    [InlineData("select id| from orders", "")]
+    [InlineData("select id as |total from orders", "")]
+    [InlineData("select |nothing from orders", "")]
+    public async Task HoverSaysWhatANameIs(string sql, string expected) => Assert.Equal(expected, await Hover(sql));
+
+    private const string LeftPage = "Syntax\n------\n\nLEFT(str,len)\n\nDescription\n-----------\n\nReturns the leftmost _len_ characters from the\nstring str.\n\nMore.\n\n" +
+        "Examples\n--------\n\nSELECT LEFT('MariaDB', 5);\n+--------------------+\n| LEFT('MariaDB', 5) |\n+--------------------+\n| Maria              |\n+--------------------+\n\nURL: https://x";
+
+    [Fact]
+    public void FunctionHelpIsTheShortVersion() =>
+        Assert.Equal(new FunctionHelp("LEFT(str,len)", "Returns the leftmost len characters from the string str.", "LEFT('MariaDB', 5)  →  Maria"), FunctionHelp.Parse("LEFT", LeftPage));
+
+    [Theory]
+    [InlineData("select |left(name, 2) from customers", "LEFT(str,len)")]
+    [InlineData("select 1 from customers |left join orders o on 1", "")]
+    [InlineData("select |lcase(name) from customers", "LCASE")]
+    [InlineData("select |insert(name, 1, 1, 'x') from customers", "INSERT")]
+    [InlineData("|insert into customers (id) values (1)", "")]
+    [InlineData("create table x (a |char(10))", "")]
+    [InlineData("select |current_date from customers", "CURRENT_DATE")]
+    public async Task HoverExplainsFunctions(string sql, string expected)
+    {
+        var engine = Engine();
+        engine.HelpPage = topic => Task.FromResult(topic switch
+        {
+            "LEFT" => LeftPage,
+            "LCASE" => "Description\n-----------\n\nLCASE() is a synonym for LEFT().",
+            "INSERT Function" or "CHAR" or "CURRENT_DATE" => "Description\n-----------\n\nThe function.",
+            "INSERT" => "Description\n-----------\n\nThe statement.",
+            _ => (string?)null,
+        });
+        var at = sql.IndexOf('|');
+        var info = (await engine.DescribeAsync(sql.Remove(at, 1), at, "shop"))?.Items[0];
+        Assert.Equal(expected, info?.Title ?? "");
+        if (expected == "LCASE") Assert.Contains("leftmost", info!.Comment);
+        if (expected == "INSERT") Assert.Equal("The function.", info!.Comment);
+    }
+
+    [Fact]
+    public async Task HoverCoversTheWholeName()
+    {
+        const string sql = "select customer_id from orders";
+        var r = await Engine().DescribeAsync(sql, 12, "shop");
+        Assert.Equal("customer_id", sql.Substring(r!.Start, r.Length));
+    }
+
     [Fact]
     public async Task TablesAfterFrom()
     {

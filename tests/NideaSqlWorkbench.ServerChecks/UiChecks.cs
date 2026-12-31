@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Logging;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using NideaSqlWorkbench.Core.Connections;
@@ -213,12 +214,80 @@ internal static class UiChecks
         Pump();
         c.Check("  which keeps it", !editor.Results[0].HasChanges);
         LastColumnEdge(c, Look);
+        WordsAndHover(c, shell, conn, main, Look);
         shell.ShowTool(ToolIds.Help);
         Await(shell.Help!.ShowForAsync("SELECT 1", 2, activate: true));
         Look("help");
         shell.ShowTool(ToolIds.Snippets);
         Look("snippets");
 
+    }
+
+    /// <summary>Double-click marks the word elsewhere; resting the pointer on a name says what it is.</summary>
+    private static void WordsAndHover(CheckContext c, Shell shell, ServerConnection conn, Window main, Looker Look)
+    {
+        const string sql = "SELECT p.name, p.born\nFROM people p\nWHERE p.NAME LIKE 'A%' AND p.name_x IS NULL\nORDER BY name;\n";
+        var tab = shell.NewQuery(conn, sql, c.Schema);
+        PumpUntil(() => !tab.IsConnecting);
+        Pump(300);
+        var editor = main.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().First(e => e.Document == tab.Document);
+        var view = editor.TextArea.TextView;
+        Point At(int offset)
+        {
+            var p = view.GetVisualPosition(new AvaloniaEdit.TextViewPosition(tab.Document.GetLocation(offset)), AvaloniaEdit.Rendering.VisualYPosition.LineMiddle) - view.ScrollOffset;
+            return view.TranslatePoint(new Point(p.X + 3, p.Y), main)!.Value;
+        }
+        string Tip() => ToolTip.GetIsOpen(view) && ToolTip.GetTip(view) is Control tip
+            ? string.Join("|", tip.GetSelfAndLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)) : "";
+        void Rest(int offset)
+        {
+            main.MouseMove(At(offset));
+            Pump(900);
+        }
+
+        Rest(sql.IndexOf("born", StringComparison.Ordinal));
+        c.Check("resting on a column says what it is", Tip().StartsWith("people.born|date|nullable"), Tip());
+        Look("hover-column");
+        Rest(sql.IndexOf("people", StringComparison.Ordinal));
+        c.Check("  on a table, its columns", Tip().StartsWith($"{c.Schema}.people|table|") && Tip().Contains("|born|date|") && Tip().Contains("For the pictures"), Tip());
+        Look("hover-table");
+        Rest(sql.IndexOf("LIKE", StringComparison.Ordinal));
+        c.Check("  on a keyword, nothing", Tip() == "", Tip());
+
+        tab.Document.Text = "SELECT LEFT(name, 3), DATE_FORMAT(born, '%Y') FROM people;\n";
+        Pump(300);
+        Rest(7);
+        c.Check("  on a function, what it does with an example", Tip().Contains("LEFT") && Tip().Contains("leftmost") && Tip().Contains("→  Maria"), Tip());
+        Look("hover-function");
+        tab.Document.Text = sql;
+        Pump(300);
+
+        // the server's help, whatever this version's looks like
+        var explained = new List<string>();
+        var not = new List<string>();
+        foreach (var f in NideaSqlWorkbench.Core.Sql.SqlKeywords.CommonFunctions)
+        {
+            var info = Await(conn.Completion.DescribeAsync($"SELECT {f}(1)", 8, c.Schema))?.Items[0];
+            if (info is { Type: "function", Comment.Length: > 15 }) explained.Add($"{info.Title} | {info.Comment} | {info.Example}");
+            else not.Add(f);
+        }
+        c.Check("nearly every function is explained", not.Count <= 12, string.Join(" ", not));
+        if (Environment.GetEnvironmentVariable("NSW_CHECK_SHOTS") is { } folder) File.WriteAllLines(Path.Combine(folder, "functions.txt"), [.. explained, "", "not: " + string.Join(" ", not)]);
+
+        var word = At(sql.IndexOf("name", StringComparison.Ordinal) + 1);
+        for (var i = 0; i < 2; i++)
+        {
+            main.MouseDown(word, Avalonia.Input.MouseButton.Left);
+            main.MouseUp(word, Avalonia.Input.MouseButton.Left);
+        }
+        Pump(900);
+        c.Check("double-click selects the word", editor.SelectedText == "name", editor.SelectedText);
+        c.Check("  which is found in any case, whole words only", NideaSqlWorkbench.Editor.SameWordRenderer.Find(sql, "name").Count() == 3);
+        c.Check("  and no popup covers them", Tip() == "", Tip());
+        Look("same-word");
+        Rest(sql.IndexOf("born", StringComparison.Ordinal));
+        Rest(sql.IndexOf("name", StringComparison.Ordinal));
+        c.Check("  until the pointer has been elsewhere", Tip().StartsWith("people.name|"), Tip());
     }
 
     /// <summary>

@@ -15,7 +15,7 @@ No modelling: just the parts used day to day.
 - **Ways to connect**: TCP/IP with TLS, a local socket, or an SSH tunnel (key or password, host keys checked). A connection
   can be marked as a **production server**: it's shown in red, and statements that can't be undone are asked about.
 - **SQL editor**: syntax colouring, schema-aware completion (tables, aliases, columns, functions, keywords…), errors
-  underlined as you type, folding, run all / current statement / selection, stop, row limit, auto-commit / commit /
+  underlined as you type, the selected word highlighted elsewhere, functions explained and table and column details on hover, folding, run all / current statement / selection, stop, row limit, auto-commit / commit /
   rollback, beautify, find/replace, history, snippets, and the server's own SQL help on F1.
 - **Results**: a fast custom grid (only visible cells are drawn), sort (Shift+click for more columns), filter, in-place editing of single-table results
   with a primary key (reviewed UPDATE/INSERT/DELETE applied in one transaction). Also as a form, text, vertical text,

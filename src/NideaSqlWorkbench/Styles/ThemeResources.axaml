@@ -58,6 +58,7 @@
             <SolidColorBrush x:Key="EditorLineNumberBrush" Color="#6E7681" />
             <SolidColorBrush x:Key="EditorCurrentLineBrush" Color="#282828" />
             <SolidColorBrush x:Key="EditorSelectionBrush" Color="#264F78" />
+            <SolidColorBrush x:Key="EditorSameWordBrush" Color="#B8575757" />
             <SolidColorBrush x:Key="EditorStatementBrush" Color="#22FFFFFF" />
             <Color x:Key="SqlKeywordColor">#569CD6</Color>
             <Color x:Key="SqlFunctionColor">#DCDCAA</Color>
@@ -193,6 +194,7 @@
             <SolidColorBrush x:Key="EditorLineNumberBrush" Color="#8A8A8A" />
             <SolidColorBrush x:Key="EditorCurrentLineBrush" Color="#F3F7FB" />
             <SolidColorBrush x:Key="EditorSelectionBrush" Color="#ADD6FF" />
+            <SolidColorBrush x:Key="EditorSameWordBrush" Color="#40575757" />
             <SolidColorBrush x:Key="EditorStatementBrush" Color="#18000000" />
             <Color x:Key="SqlKeywordColor">#1750EB</Color>
             <Color x:Key="SqlFunctionColor">#4C7AC9</Color>
