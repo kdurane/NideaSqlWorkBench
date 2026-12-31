@@ -13,6 +13,12 @@ public static class RoutineFormatter
 
     public static string Format(string sql, bool upperKeywords = true)
     {
+        var laidOut = Layout(sql, upperKeywords);
+        return SqlFormatter.SameCode(sql, laidOut) ? laidOut : sql;
+    }
+
+    private static string Layout(string sql, bool upperKeywords)
+    {
         var tokens = SqlLexer.Tokenize(sql).Where(t => t.Kind != SqlTokenKind.Whitespace).ToList();
         var sb = new StringBuilder();
         var depth = 0;
@@ -29,7 +35,9 @@ public static class RoutineFormatter
             sb.Append(string.Concat(Enumerable.Repeat(Indent, Math.Max(0, level)))).Append(text);
         }
 
-        string Text(IEnumerable<SqlToken> ts) => string.Join(' ', ts.Select(t => t.Text(sql)));
+        // a condition on one line, unless a comment or string in it has line breaks that have to stay
+        string Condition(string cond) =>
+            cond.Contains('\n') ? SqlFormatter.CaseOnly(cond, upperKeywords) : SqlFormatter.Format(cond, upperKeywords).Replace("\n", " ");
 
         // a plain statement: through the SQL formatter, every line indented to the block
         void FlushStatement(bool withSemicolon)
@@ -37,9 +45,17 @@ public static class RoutineFormatter
             if (statement.Count == 0) return;
             var raw = Join(sql, statement);
             var formatted = SqlFormatter.Format(raw, upperKeywords).TrimEnd();
-            var lines = formatted.Split('\n');
-            for (var i = 0; i < lines.Length; i++)
-                Line(lines[i] + (withSemicolon && i == lines.Length - 1 ? ";" : ""), depth);
+            var formattedTokens = SqlLexer.Tokenize(formatted);
+            // a ';' right after a line comment would be part of it
+            if (withSemicolon) formatted += formattedTokens is [.., { Kind: SqlTokenKind.LineComment }] ? "\n;" : ";";
+            var start = 0;
+            foreach (var line in formatted.Split('\n'))
+            {
+                // the later lines of a string or block comment stay as they are: indenting would change the string
+                if (formattedTokens.Any(t => t.Kind != SqlTokenKind.Whitespace && t.Start < start && start < t.End)) sb.Append('\n').Append(line);
+                else Line(line, line.Length > 0 ? depth : 0);
+                start += line.Length + 1;
+            }
             statement.Clear();
         }
 
@@ -72,6 +88,8 @@ public static class RoutineFormatter
                 {
                     label = t.Text(sql) + ": ";
                     i++;
+                    while (i + 1 < tokens.Count && tokens[i + 1].Kind is SqlTokenKind.LineComment or SqlTokenKind.BlockComment)
+                        label += tokens[++i].Text(sql).TrimEnd() + "\n" + string.Concat(Enumerable.Repeat(Indent, depth));
                     if (i + 1 >= tokens.Count) break;
                     t = tokens[++i];
                     word = t.Kind == SqlTokenKind.Word ? t.Text(sql).ToUpperInvariant() : "";
@@ -99,7 +117,7 @@ public static class RoutineFormatter
                         var rest = new List<SqlToken>();
                         while (i + 1 < tokens.Count && tokens[i + 1].Kind is not (SqlTokenKind.Semicolon) && !(tokens[i + 1].Kind == SqlTokenKind.Word && IsBlockStart(tokens[i + 1].Text(sql))))
                             rest.Add(tokens[++i]);   // end label, or "$$"-style junk left by a delimiter
-                        Line(K("END") + (what.Length > 0 ? " " + K(what) : "") + (rest.Count > 0 ? " " + Text(rest) : "") +
+                        Line(K("END") + (what.Length > 0 ? " " + K(what) : "") + (rest.Count > 0 ? " " + Join(sql, rest) : "") +
                              (i + 1 < tokens.Count && tokens[i + 1].Kind == SqlTokenKind.Semicolon ? ";" : ""), depth);
                         if (i + 1 < tokens.Count && tokens[i + 1].Kind == SqlTokenKind.Semicolon) i++;
                         atStart = true;
@@ -109,7 +127,7 @@ public static class RoutineFormatter
                     {
                         if (word == "ELSEIF") depth--;
                         var cond = CollectUntil(tokens, ref i, sql, word == "WHILE" ? "DO" : "THEN");
-                        Line(label + K(word) + " " + SqlFormatter.Format(cond, upperKeywords).Replace("\n", " ") + " " + K(word == "WHILE" ? "DO" : "THEN"), depth);
+                        Line(label + K(word) + " " + Condition(cond) + " " + K(word == "WHILE" ? "DO" : "THEN"), depth);
                         depth++;
                         continue;
                     }
@@ -178,18 +196,22 @@ public static class RoutineFormatter
         return Join(sql, parts);
     }
 
-    /// <summary>Tokens back to text with single spaces, none around dots/inside parens where they'd look odd.</summary>
+    /// <summary>
+    /// Tokens back to text with single spaces, none around dots/inside parens where they'd look odd. A line comment
+    /// keeps its line break, or what follows would become part of it.
+    /// </summary>
     private static string Join(string sql, List<SqlToken> ts)
     {
         var sb = new StringBuilder();
         SqlToken? prev = null;
         foreach (var t in ts)
         {
-            var glue = prev is null || t.Kind is SqlTokenKind.Comma or SqlTokenKind.CloseParen or SqlTokenKind.Dot or SqlTokenKind.Semicolon ||
+            var glue = prev is null or { Kind: SqlTokenKind.LineComment } || t.Kind is SqlTokenKind.Comma or SqlTokenKind.CloseParen or SqlTokenKind.Dot or SqlTokenKind.Semicolon ||
                        prev.Value.Kind is SqlTokenKind.OpenParen or SqlTokenKind.Dot ||
                        t.Kind == SqlTokenKind.OpenParen && prev.Value.Kind is SqlTokenKind.Word or SqlTokenKind.QuotedIdentifier && !SqlKeywords.Reserved.Contains(prev.Value.Span(sql));
             if (!glue) sb.Append(' ');
             sb.Append(t.Text(sql));
+            if (t.Kind == SqlTokenKind.LineComment) sb.Append('\n');
             prev = t;
         }
         return sb.ToString();

@@ -214,7 +214,8 @@ public sealed class SqlEditorSupport
         CloseHover();
         _clickedAt = OffsetUnder(e);
         if (!e.GetCurrentPoint(_editor.TextArea).Properties.IsRightButtonPressed) return;
-        if (_editor.GetPositionFromPoint(e.GetPosition(_editor.TextArea.TextView)) is not { } pos) return;
+        var view = _editor.TextArea.TextView;
+        if (view.GetPosition(e.GetPosition(view) + view.ScrollOffset) is not { } pos) return;
         var offset = _editor.Document.GetOffset(pos.Location);
         var sel = _editor.TextArea.Selection;
         if (!sel.IsEmpty && offset >= _editor.SelectionStart && offset <= _editor.SelectionStart + _editor.SelectionLength) return;

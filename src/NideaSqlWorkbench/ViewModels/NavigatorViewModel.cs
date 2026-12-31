@@ -505,18 +505,27 @@ public sealed partial class NavigatorViewModel : ObservableObject
             () => new ObjectEditorViewModel(conn, _shell, node.Schema, type, node.Table, null, savedEdited: false));
     }
 
-    /// <summary>The run button of a routine: CALL / SELECT with its parameters as placeholders, in the SQL editor.</summary>
+    /// <summary>The run button of a routine: asks for its parameters, then runs it in a query tab of its own.</summary>
     [RelayCommand]
     private async Task RunRoutine(NavNode? node)
     {
-        if (node?.Table is null || SelectedConnection is not { } conn) return;
-        var parameters = await conn.Meta.QueryAsync(
-            "SELECT PARAMETER_NAME, DTD_IDENTIFIER, PARAMETER_MODE FROM information_schema.PARAMETERS " +
-            "WHERE SPECIFIC_SCHEMA = @s AND SPECIFIC_NAME = @n AND ORDINAL_POSITION > 0 ORDER BY ORDINAL_POSITION",
-            default, ("@s", node.Schema), ("@n", node.Table));
-        var args = string.Join(", ", parameters.Select(p => p[2] as string is "OUT" or "INOUT" ? $"@{p[0]}" : $"<{{{p[0]}: {p[1]}}}>"));
-        var name = SqlQuote.Qualified(node.Schema, node.Table);
-        _shell.EditorFor(conn).InsertAtCaret(node.Kind == NavKind.Function ? $"SELECT {name}({args});\n" : $"CALL {name}({args});\n");
+        if (node?.Table is null || SelectedConnection is not { } conn || node.Kind is not (NavKind.Procedure or NavKind.Function)) return;
+        var isFunction = node.Kind == NavKind.Function;
+        try
+        {
+            // by type too: a procedure and a function can have the same name. Position 0 is what a function returns.
+            var rows = await conn.Meta.QueryAsync(
+                "SELECT PARAMETER_NAME, DTD_IDENTIFIER, PARAMETER_MODE FROM information_schema.PARAMETERS " +
+                "WHERE SPECIFIC_SCHEMA = @s AND SPECIFIC_NAME = @n AND ROUTINE_TYPE = @t AND ORDINAL_POSITION > 0 ORDER BY ORDINAL_POSITION",
+                default, ("@s", node.Schema), ("@n", node.Table), ("@t", isFunction ? "FUNCTION" : "PROCEDURE"));
+            var parameters = rows.Select(r => new RoutineParameter(r[0]?.ToString() ?? "", r[1]?.ToString() ?? "", r[2]?.ToString() ?? "IN")).ToList();
+            var w = new Views.RoutineRunWindow(node.Schema, node.Table, isFunction, parameters);
+            if (!await _shell.Dialogs.ShowDialogAsync<bool>(w)) return;
+            var editor = _shell.NewQuery(conn, RoutineCall.Script(node.Schema, node.Table, isFunction, parameters, w.Values), node.Schema, node.Table);
+            editor.IsScratch = true;
+            await editor.ExecuteAllCommand.ExecuteAsync(null);
+        }
+        catch (MySqlConnector.MySqlException e) { await _shell.Dialogs.ShowErrorAsync("Run " + node.Table, e.Message); }
     }
 
     /// <summary>A new view / routine / trigger / event in the object editor (from the folder's right-click menu).</summary>

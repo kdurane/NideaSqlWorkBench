@@ -52,6 +52,47 @@ public class FormatterTests
         var f = SqlFormatter.Format("select 1 -- one\n, 2");
         Assert.Contains("-- one", f);
     }
+
+    [Fact]
+    public void Routine_comment_inside_a_statement_keeps_its_line()
+    {
+        var f = RoutineFormatter.Format("""
+            begin
+            select a.id as id,
+              -- a.box as box,
+              ceiling(sum(b.q)) as box -- the last one
+            from a where a.id = p;
+            end
+            """);
+        Assert.Equal("""
+            BEGIN
+                SELECT
+                    a.id AS id,
+                    -- a.box as box,
+                    CEILING(SUM(b.q)) AS box -- the last one
+                FROM a
+                WHERE a.id = p;
+            END
+            """, f);
+    }
+
+    [Theory]
+    [InlineData("begin select 1 -- c\n; select 2; end")]
+    [InlineData("begin if a > 1 -- c\n and b then select 1; end if; end")]
+    [InlineData("begin if a > 1 -- c\n then select 1; elseif b # d\n then select 2; else -- e\n select 3; end if; end")]
+    [InlineData("begin while a -- c\n do set a = 0; end while -- d\n; end")]
+    [InlineData("begin case x -- c\n when 1 -- d\n then select 1; end case; end")]
+    [InlineData("begin repeat set a = 1; until a -- c\n end repeat; end")]
+    [InlineData("begin l: -- c\n loop leave l; end loop l; end")]
+    [InlineData("begin set a = 'one\n  two\nthree'; if a = 'x\ny' then select 1; end if; end")]
+    [InlineData("begin select 1 /* one\n two */, 2; end -- done")]
+    public void Routine_layout_changes_only_spacing(string sql)
+    {
+        var f = RoutineFormatter.Format(sql);
+        Assert.NotEqual(sql, f);   // laid out, not given up on
+        Assert.True(SqlFormatter.SameCode(sql, f), f);
+        Assert.Equal(f, RoutineFormatter.Format(f));
+    }
 }
 
 public class ObjectScriptTests

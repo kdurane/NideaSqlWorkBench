@@ -72,7 +72,7 @@
                         Command="{Binding $parent[UserControl].((vm:NavigatorViewModel)DataContext).RunRoutineCommand}"
                         CommandParameter="{Binding}"
                         IsVisible="{Binding ShowRun}"
-                        ToolTip.Tip="Run (CALL / SELECT into the editor)">
+                        ToolTip.Tip="Run… (asks for its parameters)">
                         <PathIcon Classes="run" Data="{StaticResource Icon.Run}" />
                     </Button>
                 </StackPanel>

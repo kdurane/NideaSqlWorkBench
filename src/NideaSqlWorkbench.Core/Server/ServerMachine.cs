@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using NideaSqlWorkbench.Core.Connections;
 
 namespace NideaSqlWorkbench.Core.Server;
 

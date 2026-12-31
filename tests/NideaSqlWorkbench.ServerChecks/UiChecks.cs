@@ -288,6 +288,35 @@ internal static class UiChecks
         Rest(sql.IndexOf("born", StringComparison.Ordinal));
         Rest(sql.IndexOf("name", StringComparison.Ordinal));
         c.Check("  until the pointer has been elsewhere", Tip().StartsWith("people.name|"), Tip());
+
+        // right clicks: anywhere on the selection keeps it, anywhere else puts the caret where clicked
+        void RightClick(int offset, Action? menu = null)
+        {
+            main.MouseDown(At(offset), Avalonia.Input.MouseButton.Right);
+            main.MouseUp(At(offset), Avalonia.Input.MouseButton.Right);
+            Pump(100);
+            menu?.Invoke();
+            editor.ContextMenu!.Close();
+            Pump();
+        }
+        var (from, length) = (sql.IndexOf("p.NAME", StringComparison.Ordinal), "p.NAME LIKE".Length);
+        var lost = new List<int>();
+        for (var i = 0; i < length; i++)
+        {
+            editor.Select(from, length);
+            RightClick(from + i, () =>
+            {
+                var cut = editor.ContextMenu!.Items.OfType<MenuItem>().First(m => m.Header as string == "Cut");
+                if (!editor.ContextMenu.IsOpen || !cut.IsEnabled || editor.SelectionLength != length) lost.Add(i);
+            });
+        }
+        c.Check("a right click on any character of the selection offers Cut", lost.Count == 0, string.Join(",", lost));
+        var away = sql.IndexOf("ORDER", StringComparison.Ordinal);
+        RightClick(away);
+        c.Check("  elsewhere it drops the selection and puts the caret there", editor.SelectionLength == 0 && editor.CaretOffset == away, $"{editor.CaretOffset}, not {away}");
+        var end = sql.IndexOf('\n');
+        RightClick(end);
+        c.Check("  at the end of a line too", editor.CaretOffset == end, $"{editor.CaretOffset}, not {end}");
     }
 
     /// <summary>
@@ -385,6 +414,9 @@ internal static class UiChecks
         }
         var manager = shell.Connections;
         Dialog("dialog-schema", new SchemaWindow(null, "utf8mb4", "", Await(conn.Schemas.GetCollationsAsync())));
+        Dialog("dialog-run-routine", new RoutineRunWindow("shop", "place_order", false,
+            [new("customer_id", "int(11)", "IN"), new("note", "varchar(200)", "IN"), new("a_long_parameter_name_that_runs_on", "decimal(10,2) unsigned", "INOUT"), new("order_id", "bigint(20)", "OUT")]));
+        Dialog("dialog-run-routine-plain", new RoutineRunWindow("shop", "refresh_totals", false, []));
         Dialog("dialog-snippet", new SnippetWindow(new Snippet("Find", "SELECT * FROM |"), ["Mine"]));
         var connection = new ConnectionEditorWindow { DataContext = new ConnectionEditorViewModel(c.Profile, manager, false) };
         connection.Show();

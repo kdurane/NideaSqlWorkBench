@@ -378,5 +378,50 @@ internal static class PageChecks
         Await(nav.AlterSchemaCommand.ExecuteAsync(new NavNode(NavKind.Schema, c.Other, c.Other)));
         c.Same("alter it", "latin1,latin1_general_ci", Now());
         c.Dialogs.Fill = null;
+        RunRoutines(c, nav);
+    }
+
+    private static void RunRoutines(CheckContext c, NavigatorViewModel nav)
+    {
+        c.Sql("CREATE PROCEDURE run_me(IN a INT, IN b VARCHAR(50), INOUT n INT, OUT o VARCHAR(80)) BEGIN SELECT a, b; SET n = n + 1; SET o = CONCAT(b, a); END");
+        c.Sql("CREATE FUNCTION run_me(x INT, y DATE) RETURNS VARCHAR(50) DETERMINISTIC RETURN CONCAT(x, '/', COALESCE(y, 'none'))");
+        c.Sql("CREATE PROCEDURE run_plain() SELECT 'ran'");
+        var values = Array.Empty<string?>();
+        var accepted = true;
+        c.Dialogs.Fill = w =>
+        {
+            var inputs = (List<(Avalonia.Controls.TextBox Value, Avalonia.Controls.CheckBox Null)?>)typeof(RoutineRunWindow)
+                .GetField("_inputs", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(w)!;
+            // shown for real, so typing unticks NULL as it does for the user
+            w.Show();
+            Pump(50);
+            for (var i = 0; i < values.Length; i++)
+                if (values[i] is { } v) inputs[i]!.Value.Value.Text = v;
+            Pump(50);
+            accepted = ((RoutineRunWindow)w).TryAccept();
+            w.Close();
+            return accepted;
+        };
+        // every result of the run, a row per result
+        string Run(NavKind kind, string name, params string?[] typed)
+        {
+            values = typed;
+            Await(nav.RunRoutineCommand.ExecuteAsync(new NavNode(kind, name, c.Schema, name)));
+            var e = (SqlEditorViewModel)c.Shell.ActiveDocument!;
+            return string.Join("|", e.Results.Select(r => string.Join(",", r.Result.Rows[0].Select(v => v ?? "NULL"))));
+        }
+
+        var other = c.Shell.NewQuery(c.Connection, "-- mine");
+        PumpUntil(() => !other.IsConnecting);
+        c.Same("run a procedure: its result, then what it gave back", "5,it's|8,it's5", Run(NavKind.Procedure, "run_me", "5", "it's", "7"));
+        var tab = (SqlEditorViewModel)c.Shell.ActiveDocument!;
+        c.Check("  in a tab of its own", tab != other && tab.Title == "run_me" && other.Document.Text == "-- mine", tab.Title + ": " + other.Document.Text);
+        c.Same("  a function with the same name, NULL left ticked", "3/none", Run(NavKind.Function, "run_me", "3"));
+        c.Same("  an expression", "3/2026-01-31", Run(NavKind.Function, "run_me", @"\func 1 + 2", @"\func LAST_DAY('2026-01-05')"));
+        c.Same("  one without parameters", "ran", Run(NavKind.Procedure, "run_plain"));
+        var before = c.Shell.ActiveDocument;
+        Run(NavKind.Function, "run_me", @"\func 1); DROP TABLE x");
+        c.Check("  a broken expression isn't accepted, and nothing opens", !accepted && c.Shell.ActiveDocument == before);
+        c.Dialogs.Fill = null;
     }
 }

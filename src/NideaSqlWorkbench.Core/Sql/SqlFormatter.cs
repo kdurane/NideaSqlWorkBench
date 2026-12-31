@@ -24,7 +24,23 @@ public static class SqlFormatter
     {
         // routine bodies with custom delimiters: don't touch
         if (sql.Contains("DELIMITER", StringComparison.OrdinalIgnoreCase)) return CaseOnly(sql, upperKeywords);
+        var laidOut = Layout(sql, upperKeywords);
+        return SameCode(sql, laidOut) ? laidOut : sql;
+    }
 
+    /// <summary>
+    /// Whether only spacing and letter case differ. Checked on everything laid out, so that a mistake in the layout
+    /// leaves the text as it was instead of changing what it does.
+    /// </summary>
+    internal static bool SameCode(string before, string after)
+    {
+        static IEnumerable<string> Code(string sql) => SqlLexer.Tokenize(sql).Where(t => t.Kind != SqlTokenKind.Whitespace)
+            .Select(t => t.Kind == SqlTokenKind.Word ? t.Text(sql).ToUpperInvariant() : t.Text(sql).TrimEnd());
+        return Code(before).SequenceEqual(Code(after));
+    }
+
+    private static string Layout(string sql, bool upperKeywords)
+    {
         var tokens = SqlLexer.Tokenize(sql);
         var sb = new StringBuilder();
         var depth = 0;                       // indentation level
@@ -38,7 +54,7 @@ public static class SqlFormatter
         void NewLine(int level)
         {
             TrimTrailingSpace(sb);
-            if (sb.Length > 0) sb.Append('\n');
+            if (sb.Length > 0 && sb[^1] != '\n') sb.Append('\n');   // already on a new line after a comment
             for (var i = 0; i < level; i++) sb.Append(Indent);
             lineStart = true;
         }
